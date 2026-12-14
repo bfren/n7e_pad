@@ -35,7 +35,7 @@ Read `tools/screenshots.ps1`. Its `$shots` array has one entry per PNG in `docs/
 To take a new shot, add an entry to `$shots` modelled on the closest existing one:
 
 ```powershell
-@{ Name = 'files-menu'; Width = 420; Height = 400; Plugins = @('sessions'); Setup = {
+@{ Name = 'sessions-menu'; Width = 420; Height = 400; Plugins = @('sessions'); Setup = {
     param($hwnd, $edit)
     # drive the app into the state to capture
 } }
@@ -62,7 +62,7 @@ What `Setup` can use. Copy the existing entries' patterns.
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\screenshots.ps1 -Scale 175 -Only <names>
 ```
 
-Write `<names>` as one word with commas and no spaces, e.g. `-Only main,files-menu`.
+Write `<names>` as one word with commas and no spaces, e.g. `-Only main,sessions-menu`.
 
 Leave out `-Only` to take them all. `-Scale 175` switches the whole desktop to 175% for the run and puts it back afterwards. Use it **only if the request above says the display-scale change is approved**. Otherwise leave out `-Scale` and `-OutDir` your shots to `$env:TEMP\n7e_pad-shots-preview` instead of `docs/screenshots`, since shots at a lower scale aren't sharp enough for the README, and say in your report that the scale change wasn't approved. For a few seconds the mouse pointer moves to click a menu. Each shot prints a line such as `main.png: 1438x840 at 175%`. If the script throws, report it and stop; if the display scale was left changed, say so plainly.
 
@@ -80,7 +80,7 @@ If a shot is wrong, fix its `Setup` (or the size) and retake just that one with 
 Skip this step for previews outside `docs/screenshots`. Existing shots need no README change. For a new shot, add an `<img>` to `README.md` next to the text about that feature, in the same style as the existing ones:
 
 ```html
-<img src="docs/screenshots/files-menu.png" alt="The Sessions menu listing three open documents" width="387">
+<img src="docs/screenshots/sessions-menu.png" alt="The Sessions menu listing three open documents" width="387">
 ```
 
 The `width` is exactly half the PNG's pixel width, rounded down (the script prints the size). If you changed the sizes of the `main`, `edit-menu` or `find` shots, update their widths too.
