@@ -211,3 +211,30 @@ pub fn stamp(path: &[u16]) -> Option<Stamp> {
     let w = d.ftLastWriteTime;
     Some(((w[1] as u64) << 32 | w[0] as u64, (d.nFileSizeHigh as u64) << 32 | d.nFileSizeLow as u64))
 }
+
+/// `path` (full, not NUL-terminated) with its 8.3 short names expanded, so
+/// `C:\PROGRA~1\a.txt` and `C:\Program Files\a.txt` are one file to `find_doc`.
+/// A file that isn't there yet gets its folder expanded. Unchanged if neither
+/// can be looked up. Touches the disk: call it only for a path about to be
+/// read or written anyway (an offline share would block it).
+pub fn long_path(path: Vec<u16>) -> Vec<u16> {
+    fn long(p: &[u16]) -> Option<Vec<u16>> {
+        let mut z = p.to_vec();
+        z.push(0);
+        let mut buf = vec![0u16; 260];
+        loop {
+            let n = unsafe { GetLongPathNameW(z.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+            if n == 0 { return None; }
+            // Too small: n is the size needed, NUL included.
+            if n < buf.len() { buf.truncate(n); return Some(buf); }
+            buf.resize(n, 0);
+        }
+    }
+    if let Some(l) = long(&path) { return l; }
+    let Some(i) = path.iter().rposition(|&c| c == b'\\' as u16 || c == b'/' as u16) else { return path };
+    // The folder with its separator, so a drive root stays `C:\`, not `C:`.
+    let Some(mut l) = long(&path[..=i]) else { return path };
+    if !matches!(l.last(), Some(&c) if c == b'\\' as u16 || c == b'/' as u16) { l.push(b'\\' as u16); }
+    l.extend_from_slice(&path[i + 1..]);
+    l
+}

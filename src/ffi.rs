@@ -166,6 +166,8 @@ extern "system" {
     pub fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> BOOL;
     pub fn DeleteFileW(name: *const u16) -> BOOL;
     pub fn GetFullPathNameW(name: *const u16, n: u32, buf: *mut u16, file_part: *mut *mut u16) -> u32;
+    pub fn GetLongPathNameW(short: *const u16, long: *mut u16, n: u32) -> u32;
+    pub fn GetShortPathNameW(long: *const u16, short: *mut u16, n: u32) -> u32; // unit tests only
     pub fn CreateDirectoryW(name: *const u16, sa: *mut c_void) -> BOOL;
     pub fn GetFileSizeEx(h: HANDLE, size: *mut i64) -> BOOL;
     pub fn CloseHandle(h: HANDLE) -> BOOL;

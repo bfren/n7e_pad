@@ -132,6 +132,21 @@ extern "system" {
     fn MapViewOfFile(map: isize, access: u32, hi: u32, lo: u32, n: usize) -> *mut std::ffi::c_void;
     fn UnmapViewOfFile(view: *const std::ffi::c_void) -> i32;
     fn CloseHandle(h: isize) -> i32;
+    fn GetShortPathNameW(path: *const u16, out: *mut u16, n: u32) -> u32;
+    fn GetLongPathNameW(path: *const u16, out: *mut u16, n: u32) -> u32;
+}
+
+/// An existing `p` spelt with 8.3 short names, or with long ones (as n7e pad
+/// keeps paths).
+pub fn short_name(p: &Path) -> PathBuf { name_as(p, GetShortPathNameW) }
+pub fn long_name(p: &Path) -> PathBuf { name_as(p, GetLongPathNameW) }
+fn name_as(p: &Path, f: unsafe extern "system" fn(*const u16, *mut u16, u32) -> u32) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let z: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+    let mut buf = vec![0u16; 32768];
+    let n = unsafe { f(z.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    assert!(n > 0 && n < buf.len(), "{} not found", p.display());
+    PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]))
 }
 
 pub const WM_SETTEXT: u32 = 0x000C;

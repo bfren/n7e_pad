@@ -1848,8 +1848,10 @@ fn the_session_notices_changed_missing_and_unreadable_files() {
     post(pad.hwnd, WM_CLOSE, 0, 0);
     assert_eq!(pad.wait_exit(), 0, "closed without asking");
     let file = session_file(&inst);
-    assert!(holds(&file, &c.display().to_string()), "c.txt kept in the session");
-    assert!(!holds(&file, &b.display().to_string()), "b.txt left out");
+    // The session holds paths as n7e pad keeps them: long, though TEMP may be short.
+    let dir = long_name(&d.0);
+    assert!(holds(&file, &dir.join("c.txt").display().to_string()), "c.txt kept in the session");
+    assert!(!holds(&file, &dir.join("b.txt").display().to_string()), "b.txt left out");
 
     // Readable again: it comes back.
     drop(lock);
@@ -2144,6 +2146,44 @@ fn save_as_refuses_a_file_open_in_another_document() {
     wait_for("refused", || (!pad.has_message_box()).then_some(()));
     assert!(!a.exists(), "nothing written");
     assert_eq!(pad.title(), "*Untitled - n7e_pad");
+    pad.close_discarding();
+}
+
+/// A file named with 8.3 short names (as some programs pass paths, and as
+/// GitHub's runners spell TEMP) is the same file as its long spelling, which
+/// the file dialogs give: opened again it is shown, not opened twice, and Save
+/// As onto it from another document is refused, also once it has gone from disk.
+#[test]
+fn two_spellings_of_one_file_are_one_document() {
+    let d = TempDir::new("spellings");
+    let dir = d.0.join("a long folder name");
+    std::fs::create_dir(&dir).unwrap();
+    let long = dir.join("a.txt");
+    std::fs::write(&long, b"a").unwrap();
+    let short = short_name(&long);
+    if short == long_name(&long) {
+        eprintln!("8.3 names are off on this volume: nothing to compare");
+        return;
+    }
+    let inst = files_install("spellings", &[]);
+    let pad = inst.launch(&format!("\"{}\"", short.display()), None);
+    pad.wait_visible();
+    // A changed Untitled, so the Open below can't reuse it.
+    pad.command(IDM_NEW);
+    pad.type_text("x");
+    pad.open_file(&long);
+    assert_eq!(pad.text(), "a");
+    assert_eq!(pad.menu_items(FILES_MENU).len(), 2, "shown, not opened twice");
+    pad.command(IDM_LASTDOC);
+    assert_eq!(pad.text(), "x");
+    std::fs::remove_file(&long).unwrap();
+    pad.command_async(IDM_SAVEAS);
+    submit_file_dialog(pad.dialog("Save As"), &short);
+    let (h, msg) = pad.message_box();
+    assert!(msg.contains("open in another document"), "{msg}");
+    pad.press(h, IDCANCEL);
+    wait_for("refused", || (!pad.has_message_box()).then_some(()));
+    assert!(!long.exists(), "nothing written");
     pad.close_discarding();
 }
 

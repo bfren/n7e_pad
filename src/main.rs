@@ -1026,7 +1026,7 @@ fn save(force_dialog: bool) -> bool {
     }
     let (hwnd, enc, cur) = (a.hwnd, a.encoding, a.path.clone());
     match filedlg::save_as(hwnd, &cur, enc) {
-        filedlg::Outcome::Chosen((p, e)) => return write_to(&p, e),
+        filedlg::Outcome::Chosen((p, e)) => return write_to(&text::long_path(p), e),
         filedlg::Outcome::Cancelled => return false,
         filedlg::Outcome::Unavailable => {}
     }
@@ -1047,7 +1047,7 @@ fn save(force_dialog: bool) -> bool {
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_EXPLORER | OFN_ENABLESIZING;
     if unsafe { GetSaveFileNameW(&mut ofn) } == 0 { return false; }
     let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    let p = buf[..n].to_vec();
+    let p = text::long_path(buf[..n].to_vec());
     write_to(&p, enc)
 }
 
@@ -1157,7 +1157,8 @@ fn reusable() -> bool {
     a.path.is_empty() && unsafe { GetWindowTextLengthW(a.edit) == 0 && send(a.edit, EM_GETMODIFY, 0, 0) == 0 }
 }
 
-/// The open document with this path, case ignored.
+/// The open document with this path, case ignored. Paths from outside go
+/// through `text::long_path` first, so a short 8.3 spelling still matches.
 fn find_doc(path: &[u16]) -> Option<usize> {
     // The case table costs a few milliseconds to build: not at startup.
     if (0..app().docs.len()).all(|i| doc_path(i).is_empty()) { return None; }
@@ -1169,6 +1170,7 @@ fn find_doc(path: &[u16]) -> Option<usize> {
 /// Open `path` beside the open documents, or show it if it is open already;
 /// `forced` (an encoding picked in the Open dialog) then reloads it in that one.
 fn open_path(path: Vec<u16>, forced: Option<Encoding>) {
+    let path = text::long_path(path);
     if let Some(i) = find_doc(&path) {
         switch_doc(i);
         if forced.is_some() && check_save() { load_file_as(path, forced); }
@@ -1227,6 +1229,9 @@ fn check_save_all() -> bool {
 /// none is ever dropped.
 fn open_doc(path: Vec<u16>, text: Option<Vec<u16>>, enc: Option<Encoding>, disk: Option<text::Stamp>, modified: bool,
             sel: (usize, usize), top: usize) -> Option<usize> {
+    // A session written before paths were made long may hold a short one.
+    // Only a file about to be read: one kept as text may be on an offline share.
+    let path = if text.is_none() { text::long_path(path) } else { path };
     if text.is_none() {
         if let Some(i) = find_doc(&path) { switch_doc(i); return Some(i); }
     }
@@ -1804,7 +1809,7 @@ fn parse_cmdline() -> Option<Vec<u16>> {
     // OsString keeps unpaired surrogates, which are legal in NTFS names.
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     logic::split_cmdline(raw).map(|p| match std::path::absolute(std::ffi::OsString::from_wide(&p)) {
-        Ok(abs) => abs.as_os_str().encode_wide().collect(),
+        Ok(abs) => text::long_path(abs.as_os_str().encode_wide().collect()),
         Err(_) => p,
     })
 }
