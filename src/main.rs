@@ -962,10 +962,11 @@ fn check_file() {
 }
 
 fn write_to(path: &[u16], mut enc: Encoding) -> bool {
-    let same = path == app().path.as_slice();
-    // Another document here holds that file: two documents for one file
+    let found = find_doc(path);
+    // The open file's own, however its case is spelt (`c:` typed, `C:` from the dialog).
+    let same = found == Some(app().cur);    // Another document here holds that file: two documents for one file
     // would overwrite each other (and a session would keep only one).
-    if find_doc(path).is_some_and(|i| i != app().cur) {
+    if found.is_some() && !same {
         msgbox(app().hwnd, &fmt_name("%% is open in another document in this window.\n\nClose it first, or choose another name.",
                                      &String::from_utf16_lossy(path)), MB_OK | MB_ICONWARNING);
         return false;

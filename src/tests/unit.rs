@@ -459,8 +459,10 @@ fn long_path_expands_short_names() {
     assert_eq!(lp(&format!("{short}\\new.txt")), format!("{long}\\new.txt"), "the folder of a file not there yet");
     let gone = format!("{short}\\no such dir\\x.txt");
     assert_eq!(lp(&gone), gone, "nothing to look up: unchanged");
-    let root = format!("{}no_such_n7e_file.txt", &long[..3]);
+    let root = format!("{}NO_SUC~1.TXT", &long[..3]);
     assert_eq!(lp(&root), root, "a drive root keeps its backslash");
+    let typed = format!("{}\\A FILE.TXT", long.to_uppercase());
+    assert_eq!(lp(&typed), typed, "no short name: left as typed, case and all");
     std::fs::remove_dir_all(&top).unwrap();
 }
 

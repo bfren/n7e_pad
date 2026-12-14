@@ -218,6 +218,9 @@ pub fn stamp(path: &[u16]) -> Option<Stamp> {
 /// can be looked up. Touches the disk: call it only for a path about to be
 /// read or written anyway (an offline share would block it).
 pub fn long_path(path: Vec<u16>) -> Vec<u16> {
+    // Generated short names always hold a `~`. Other paths are left as typed:
+    // the lookup would also give every component its case on disk.
+    if !path.contains(&(b'~' as u16)) { return path; }
     fn long(p: &[u16]) -> Option<Vec<u16>> {
         let mut z = p.to_vec();
         z.push(0);
