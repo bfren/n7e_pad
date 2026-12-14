@@ -2177,7 +2177,7 @@ mod tests {
         const KEYS: &[&str] = &[
             "h", "j", "k", "l", "w", "b", "e", "W", "B", "E", "0", "^", "$", "G", "gg", "f", "t", "F", "T", ";", ",", "%",
             "{", "}", "+", "-", "n", "N", "*", "#", "i", "a", "I", "A", "o", "O", "x", "X", "s", "S", "D", "C", "Y", "p",
-            "P", "J", "~", "r", "u", ".", "v", "V", "d", "c", "y", ">", "<", "g~", "gu", "gU", "zz", "zt", "iw", "aw",
+            "P", "J", "~", "r", "u", ".", "v", "V", "d", "c", "y", ">", "<", "g~", "gu", "gU", "zz", "zt", "iw", "aw", "\t",
             "i(", "a)", "i\"", "2", "3", "😀", "😁", "ß", "\u{1B}", "\u{1B}", "\r", "\u{8}", "\u{4}", "\u{15}", "\u{2}",
             "\u{12}", "\u{3}", "\u{16}", "\u{18}", "\u{1A}", "\u{F700}", "\u{F701}", "\u{F703}", "\u{F705}", "/a\r", "?b\r", "/😁\r", ":s/a/b/g\r",
             ":%s/b/😀/\r", ":2,3d\r", ":$\r", ":.+1y\r", ":set wrap\r", ":set ic\r", ":set scs\r", ":set noic\r", "/A\r", ":w\r", ":q\r", ":bogus\r",
@@ -2187,6 +2187,8 @@ mod tests {
             let doc: String = (0..below(40)).map(|_| TEXT[below(TEXT.len())]).collect();
             let keys: Vec<&str> = (0..below(30)).map(|_| KEYS[below(KEYS.len())]).collect();
             let mut b = Buf::new(&doc);
+            let et = below(2) == 0; // the host's tabs_to_spaces, either way
+            b.v.expandtab = et;
             b.clip = (0..below(8)).map(|_| TEXT[below(TEXT.len())]).collect::<String>().encode_utf16().collect();
             b.caret = below(b.t.len() + 1);
             if !whole(&b.t, b.caret) { b.caret -= 1; }
@@ -2195,7 +2197,7 @@ mod tests {
                 for k in &keys { for u in k.encode_utf16() { b.key(u); } }
             }));
             if run.is_err() {
-                panic!("case {case} (N7E_FUZZ_SEED={seed:#x}): text {doc:?}, caret {start}, keys {keys:?}");
+                panic!("case {case} (N7E_FUZZ_SEED={seed:#x}): text {doc:?}, caret {start}, expandtab {et}, keys {keys:?}");
             }
         }
     }

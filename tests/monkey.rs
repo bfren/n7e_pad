@@ -58,13 +58,17 @@ fn monkey_vim() { run(true); }
 fn run(vim: bool) {
     let steps: usize = std::env::var("N7E_MONKEY_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
     let seed = seed();
-    println!("monkey: N7E_FUZZ_SEED={seed:#x} N7E_MONKEY_STEPS={steps} vim={vim}");
     let mut r = Rng(seed);
+    // Tab types spaces or a tab, chosen by the seed; the two monkeys take
+    // opposite ones, so every run fuzzes both.
+    let spaces = (r.below(2) == 0) != vim;
+    println!("monkey: N7E_FUZZ_SEED={seed:#x} N7E_MONKEY_STEPS={steps} vim={vim} tabs_to_spaces={spaces}");
 
     let d = TempDir::new(if vim { "monkey_vim" } else { "monkey" });
     let start = "start\nline two\r\nthree (a [b] \"c\")\n";
     let p = d.file("monkey.txt", start.as_bytes());
     let key = new_key();
+    if !spaces { config_set(&key, "tabs_to_spaces", "false"); }
     // With Vim keys, run a copy of the exe that has plugins\vim.dll beside it.
     let install = if vim { Some(Install::with_vim("monkey_vim_exe")) } else { None };
     let args = format!("\"{}\"", p.display());
