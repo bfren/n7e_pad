@@ -54,6 +54,7 @@ If you clone the repository and build the `main` branch, you get the latest v2 f
 - **Undo and redo** go back up to 10,000 steps and forward again: **Edit > Undo** (Ctrl+Z) and **Edit > Redo** (Ctrl+Y or Ctrl+Shift+Z). Typing comes back a word at a time, a run of Backspaces or Deletes as one step, and every other change (paste, cut, Replace All, Tab on lines) as one step each. Undoing back to the last save clears the `*` in the title, and Word Wrap no longer loses the history.
 - **Several files in one window**: **File > Open** and **File > New** open a document beside the others instead of replacing the one shown, and **File > Close** (Ctrl+F4) closes it. The **Files** menu (the `files.dll` plugin) lists them, with `*` on those with unsaved changes; choose one to show it. **Ctrl+Tab** goes back to the last document shown, and pressing it again returns. Each document keeps its own selection, scroll position, zoom and undo history.
 - **Settings in a text file**: preferences live in `.n7e_pad\config` in your user folder, plain `name=value` lines you can edit. See [Settings](#settings).
+- **Spaces for Tab**: Tab types spaces up to the next tab stop, and indenting adds 4 spaces, unless the config file says `tabs_to_spaces=false`. See [Settings](#settings).
 - **The session**: closing n7e pad saves its documents, unsaved text and Untitled documents included, without asking, and the next start opens them all again. See [Plugins](#plugins).
 
 ## Install
@@ -76,6 +77,7 @@ font=Consolas
 font_size=11
 word_wrap=true
 status_bar=true
+tabs_to_spaces=true
 window_x=182
 window_y=182
 window_width=1207
@@ -83,7 +85,11 @@ window_height=790
 window_maximized=false
 ```
 
-You can edit it in any text editor, n7e pad included, even while n7e pad is open: when a window closes it writes only the settings you changed in that window, and keeps every other line, comments too. Delete a line and that setting is back at its default next time (a window may write the line again, with the default value). Names it doesn't know and values it can't read are ignored, and out-of-range values fall back to the defaults. Delete the file to go back to the defaults.
+You can edit it in any text editor, n7e pad included, even while n7e pad is open: when a window closes it writes only the settings you changed in that window, and keeps every other line, comments too. Delete a line and that setting is back at its default next time (a window may write the line again, with the default value). Names it doesn't know and values it can't read are ignored, and out-of-range values fall back to the defaults. Delete the file to go back to the defaults. A change you make in the file takes effect in windows opened after it.
+
+One setting has no menu item, so the file is the place to change it: `tabs_to_spaces`. While it is `true`, the default, Tab types spaces up to the next tab stop (tab stops are every 4 columns, and a CJK character or an emoji counts as 2) instead of a tab character, and Tab with text selected, like Vim keys' `>`, indents each line with 4 spaces. Set it to `false` for tab characters, as in the original. Either way, tabs already in a file stay tabs, and Shift+Tab removes either kind of indentation.
+
+So in a file indented with tabs, indenting a line puts the 4 spaces in front of its tab. n7e pad shows the line one level deeper. Where tabs are 8 columns wide (the original Notepad, most terminals), the line looks no deeper than before. `git diff` also marks it as a space before a tab, and Python stops with a `TabError`. For such files, set `tabs_to_spaces=false`.
 
 ### Explorer context menu
 
@@ -127,7 +133,7 @@ Limits, mostly set by the Windows edit control underneath:
 - `u` undoes one command at a time, as Vim does (an insert and its typing count as one), and `Ctrl+R` redoes. The history is the editor's, so Edit > Undo and Redo and `Ctrl+Z` step through the same changes. It has no branches (`g-`, `:undolist`).
 - Yanks and deletes reach the Windows clipboard only through `"+` or `"*`. In Normal and Insert mode `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Ctrl+Z` keep their Windows meaning. In Visual mode the first three copy, cut or paste over the selection as `"+y`, `"+d` and `"+p` do, `Ctrl+Z` undoes, and each returns to Normal mode. Every Notepad shortcut (`Ctrl+F`, `Ctrl+S`, …) still works.
 - Search and `:s` match plain text, not regular expressions.
-- `:set` has only the on/off options above: no `:set nu!` toggles, `:set nu?` or values such as `tabstop=4`. In a vimrc, a `set` inside an `if` block always runs.
+- `:set` has only the on/off options above: no `:set nu!` toggles, `:set nu?` or values such as `tabstop=4`. In a vimrc, a `set` inside an `if` block always runs. There is no `expandtab` either: `>`, `r` followed by Tab, and Tab in Insert mode follow the editor's own `tabs_to_spaces` setting (see [Settings](#settings)), spaces unless it is turned off.
 - No macros, marks, Replace mode or visual block mode. No read-only registers (`".`, `":`, `"/`, `"%`), `:registers` or `Ctrl+R` in Insert mode.
 
 ## Plugins
@@ -151,7 +157,7 @@ The Files menu is a plugin too, `files.dll`: it lists the documents open in the 
 
 Writing one: a plugin exports a single C function, `n7e_plugin_init`, and talks to the editor through two tables of function pointers, so it can be written in Rust, C, Zig or anything else that builds a DLL. The editor gives the plugin:
 
-- read access to the text, caret, selection, line ending and visible line count;
+- read access to the text, caret, selection, line ending and visible line count, and whether Tab types spaces;
 - undoable edits, selection, undo and redo (and grouping several changes into one undo step), save, close, scrolling and word wrap;
 - the first status-bar part (or the title bar for a prompt) and the caret shape;
 - a way to pass a message on to the edit control, for example to type a key;
@@ -167,6 +173,7 @@ The plugin gets the keystrokes and mouse clicks sent to the text area, a call wh
 - Tabs are 4 characters wide. The original's are 8.
 - A scroll bar appears only when there is something to scroll. The original always shows both, greyed out when they aren't needed (only the vertical one with Word Wrap on).
 - Tab with text selected indents the selected lines instead of replacing the selection. Shift+Tab removes one level of indentation (a tab, or up to 4 spaces) from the current line or every selected line. In the original, both type a tab over the selection.
+- Tab types spaces, up to the next tab stop, instead of a tab character, and indenting a line adds 4 spaces, in front of any tab the line starts with. `tabs_to_spaces=false` in the config file (see [Settings](#settings)) brings back the tab character. Tabs already in a file are left as they are. The original always types a tab.
 - The editor calls itself n7e_pad, not Notepad: in the title bar (`Untitled - n7e_pad`), message boxes, Help > About n7e_pad and the Go To warning.
 - There is no Search with Bing item (Ctrl+E) in the Edit menu.
 - There is no Send Feedback item in the Help menu.

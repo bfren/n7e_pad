@@ -170,6 +170,10 @@ pub struct Vim {
     relative: bool,
     ignorecase: bool,
     smartcase: bool,
+    /// Vim's 'expandtab': `>` indents with spaces. Not a `:set` option: the
+    /// adapter sets it from the host's `tabs_to_spaces` preference, which the
+    /// host's own Tab (Insert mode's) follows too.
+    pub expandtab: bool,
 }
 
 // ---------------------------------------------------------------- text helpers
@@ -286,6 +290,26 @@ fn char_at(t: &[u16], i: usize) -> u32 {
 /// The UTF-16 for a code point from `char_at`.
 fn units(ch: u32) -> Vec<u16> {
     if ch < 0x10000 { vec![ch as u16] } else { vec![0xD800 + ((ch - 0x10000) >> 10) as u16, 0xDC00 + (ch & 0x3FF) as u16] }
+}
+/// Spaces from `i` to the next 4-column tab stop, as the host's Tab types
+/// them (`logic::spaces_to_tab_stop`): a tab to its stop, `columns` for the rest.
+fn spaces_to_tab_stop(t: &[u16], i: usize) -> usize {
+    let col = char::decode_utf16(t[line_start(t, i)..i].iter().copied()).fold(0, |col, c| match c {
+        Ok('\t') => col + 4 - col % 4,
+        Ok(c) => col + columns(c as u32),
+        Err(_) => col + 1,
+    });
+    4 - col % 4
+}
+/// Columns a character takes: 2 for East Asian wide characters and emoji.
+/// The same table as the host's `logic::columns`; keep the two in step.
+fn columns(c: u32) -> usize {
+    match c {
+        0x1100..=0x115F | 0x2329 | 0x232A | 0x2E80..=0x303E | 0x3040..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+        | 0xFE10..=0xFE19 | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1F300..=0x1F64F
+        | 0x1F680..=0x1F6FF | 0x1F900..=0x1F9FF | 0x1FA70..=0x1FAFF | 0x20000..=0x3FFFD => 2,
+        _ => 1,
+    }
 }
 /// Every character of `src` but line breaks replaced by `with` (`r`).
 fn replace_chars(src: &[u16], with: &[u16]) -> Vec<u16> {
@@ -533,7 +557,7 @@ impl Vim {
             regs: vec![Reg::default(); HOLE + 1], unnamed: 0, r: 0, last_find: None, search: Vec::new(), search_fwd: true,
             search_word: false, cmdline: None, cmd_op: None, msg: String::new(), rec: None,
             last_change: Vec::new(), replaying: false, last_visual: (0, 0),
-            number: false, relative: false, ignorecase: false, smartcase: false,
+            number: false, relative: false, ignorecase: false, smartcase: false, expandtab: false,
         }
     }
 
@@ -859,6 +883,11 @@ impl Vim {
                 if r == CR as u32 {
                     out.effects.push(Effect::Edit(cur, e, c.nl.to_vec()));
                     sel(out, cur + c.nl.len());
+                } else if r == TAB as u32 && self.expandtab {
+                    // Vim's `R<Tab><Esc>`: each character becomes spaces to the next tab stop.
+                    let sp = spaces_to_tab_stop(t, cur) + 4 * (n - 1);
+                    out.effects.push(Effect::Edit(cur, e, vec![SP; sp]));
+                    sel(out, cur + sp - 1);
                 } else {
                     let with = units(r);
                     let new = replace_chars(&t[cur..e], &with);
@@ -1226,11 +1255,11 @@ impl Vim {
                 Op::Indent | Op::Outdent | Op::Toggle | Op::Lower | Op::Upper => {
                     let e2 = line_end(t, last);
                     let src = &t[s..e2];
-                    let new = if matches!(op, Op::Indent | Op::Outdent) { shift(src, op == Op::Indent) } else { map_case(src, op) };
+                    let new = if matches!(op, Op::Indent | Op::Outdent) { shift(src, op == Op::Indent, self.expandtab) } else { map_case(src, op) };
                     out.effects.push(Effect::Edit(s, e2, new));
                     let p = if matches!(op, Op::Indent | Op::Outdent) {
                         // First non-blank of the first line, as it reads after the shift.
-                        let first_line = shift(&t[s..line_end(t, s)], op == Op::Indent);
+                        let first_line = shift(&t[s..line_end(t, s)], op == Op::Indent, self.expandtab);
                         let l = first_line.iter().take_while(|&&x| is_blank(x)).count();
                         s + if l >= first_line.len() && !first_line.is_empty() { first_line.len() - 1 } else { l }
                     } else {
@@ -1268,7 +1297,7 @@ impl Vim {
             Op::Indent | Op::Outdent => {
                 let ls = line_start(t, s);
                 let le = line_end(t, e.saturating_sub(1).max(s));
-                out.effects.push(Effect::Edit(ls, le, shift(&t[ls..le], op == Op::Indent)));
+                out.effects.push(Effect::Edit(ls, le, shift(&t[ls..le], op == Op::Indent, self.expandtab)));
                 out.effects.push(Effect::Select(ls, ls));
             }
             Op::Toggle | Op::Lower | Op::Upper => {
@@ -1654,8 +1683,8 @@ impl Vim {
 }
 
 /// Add or remove one level of indent (a tab, or up to 4 spaces: n7e pad's tabs
-/// are 4 columns wide) on each non-empty line.
-fn shift(src: &[u16], indent: bool) -> Vec<u16> {
+/// are 4 columns wide) on each non-empty line. `spaces`: add 4 spaces, not a tab.
+fn shift(src: &[u16], indent: bool, spaces: bool) -> Vec<u16> {
     let mut out = Vec::with_capacity(src.len() + 16);
     let mut i = 0;
     let mut at_start = true;
@@ -1665,7 +1694,7 @@ fn shift(src: &[u16], indent: bool) -> Vec<u16> {
             at_start = false;
             let empty = is_nl(ch);
             if indent {
-                if !empty { out.push(TAB); }
+                if !empty { if spaces { out.extend_from_slice(&[SP; 4]) } else { out.push(TAB) } }
             } else if ch == TAB {
                 i += 1;
                 continue;
@@ -1813,6 +1842,29 @@ mod tests {
         assert_eq!(run("\tx\n\ty", "<j").text(), "x\ny");
         assert_eq!(run("      x\n  \ty", "<j").text(), "  x\ny", "at most 4 spaces, or fewer and a tab");
         assert_eq!(run("a\r\nb\r\nc", "dd").text(), "b\r\nc");
+    }
+
+    /// With the host's tabs_to_spaces (Vim's 'expandtab'), `>` indents with 4
+    /// spaces in front of whatever is there already; `<` takes them off again.
+    /// `r<Tab>` writes spaces.
+    #[test] fn expandtab_indents_with_spaces() {
+        let et = |text: &str, keys: &str| { let mut b = Buf::new(text); b.v.expandtab = true; b.keys(keys); b };
+        let b = et("x\n  a\nb", "j>>");
+        assert_eq!((b.text().as_str(), b.at()), ("x\n      a\nb", 8), "the cursor on the first non-blank");
+        assert_eq!(et("a\n\tb\n\nc", ">2j").text(), "    a\n    \tb\n\nc", "not an empty line; a tab stays");
+        assert_eq!(et("a\nb", "Vj>").text(), "    a\n    b");
+        assert_eq!(et("a\r\nb", ">j").text(), "    a\r\n    b");
+        assert_eq!(et("x", ">>.").text(), "        x");
+        assert_eq!(et("x", ">><<").text(), "x");
+        // r<Tab> is Vim's R<Tab><Esc>: spaces to the next tab stop, the cursor on the last.
+        let b = et("abcd", "lr\t");
+        assert_eq!((b.text().as_str(), b.at()), ("a   cd", 3));
+        assert_eq!(et("abcdef", "l2r\t").text(), "a       def", "a whole stop for each further character");
+        assert_eq!(et("中ab", "lr\t").text(), "中  b", "a wide character is two columns");
+        assert_eq!(et("\tab", "lr\t").text(), "\t    b", "a tab to its stop");
+        assert_eq!(et("abcd", "lr\tl.").text(), "a       d");
+        assert_eq!(et("ab", "vr\t").text(), "\tb", "Visual r writes a tab, as in Vim");
+        assert_eq!(run("abcd", "r\t").text(), "\tbcd", "without expandtab, a tab");
     }
 
     #[test] fn change_and_insert() {
@@ -2125,7 +2177,7 @@ mod tests {
         const KEYS: &[&str] = &[
             "h", "j", "k", "l", "w", "b", "e", "W", "B", "E", "0", "^", "$", "G", "gg", "f", "t", "F", "T", ";", ",", "%",
             "{", "}", "+", "-", "n", "N", "*", "#", "i", "a", "I", "A", "o", "O", "x", "X", "s", "S", "D", "C", "Y", "p",
-            "P", "J", "~", "r", "u", ".", "v", "V", "d", "c", "y", ">", "<", "g~", "gu", "gU", "zz", "zt", "iw", "aw",
+            "P", "J", "~", "r", "u", ".", "v", "V", "d", "c", "y", ">", "<", "g~", "gu", "gU", "zz", "zt", "iw", "aw", "\t",
             "i(", "a)", "i\"", "2", "3", "😀", "😁", "ß", "\u{1B}", "\u{1B}", "\r", "\u{8}", "\u{4}", "\u{15}", "\u{2}",
             "\u{12}", "\u{3}", "\u{16}", "\u{18}", "\u{1A}", "\u{F700}", "\u{F701}", "\u{F703}", "\u{F705}", "/a\r", "?b\r", "/😁\r", ":s/a/b/g\r",
             ":%s/b/😀/\r", ":2,3d\r", ":$\r", ":.+1y\r", ":set wrap\r", ":set ic\r", ":set scs\r", ":set noic\r", "/A\r", ":w\r", ":q\r", ":bogus\r",
@@ -2135,6 +2187,8 @@ mod tests {
             let doc: String = (0..below(40)).map(|_| TEXT[below(TEXT.len())]).collect();
             let keys: Vec<&str> = (0..below(30)).map(|_| KEYS[below(KEYS.len())]).collect();
             let mut b = Buf::new(&doc);
+            let et = below(2) == 0; // the host's tabs_to_spaces, either way
+            b.v.expandtab = et;
             b.clip = (0..below(8)).map(|_| TEXT[below(TEXT.len())]).collect::<String>().encode_utf16().collect();
             b.caret = below(b.t.len() + 1);
             if !whole(&b.t, b.caret) { b.caret -= 1; }
@@ -2143,7 +2197,7 @@ mod tests {
                 for k in &keys { for u in k.encode_utf16() { b.key(u); } }
             }));
             if run.is_err() {
-                panic!("case {case} (N7E_FUZZ_SEED={seed:#x}): text {doc:?}, caret {start}, keys {keys:?}");
+                panic!("case {case} (N7E_FUZZ_SEED={seed:#x}): text {doc:?}, caret {start}, expandtab {et}, keys {keys:?}");
             }
         }
     }
