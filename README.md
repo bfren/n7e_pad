@@ -89,6 +89,8 @@ You can edit it in any text editor, n7e pad included, even while n7e pad is open
 
 One setting has no menu item, so the file is the place to change it: `tabs_to_spaces`. While it is `true`, the default, Tab types spaces up to the next tab stop (tab stops are every 4 columns, and a CJK character or an emoji counts as 2) instead of a tab character, and Tab with text selected, like Vim keys' `>`, indents each line with 4 spaces. Set it to `false` for tab characters, as in the original. Either way, tabs already in a file stay tabs, and Shift+Tab removes either kind of indentation.
 
+So in a file indented with tabs, indenting a line puts the 4 spaces in front of its tab. n7e pad shows the line one level deeper. Where tabs are 8 columns wide (the original Notepad, most terminals), the line looks no deeper than before. `git diff` also marks it as a space before a tab, and Python stops with a `TabError`. For such files, set `tabs_to_spaces=false`.
+
 ### Explorer context menu
 
 [`tools/context-menu.ps1`](tools/context-menu.ps1) adds **Edit with n7e pad** to Explorer's right-click menu for files (not folders). It only changes your own user's settings, so it doesn't need admin rights. Put `n7e_pad.exe` where it will stay, then run:
@@ -171,7 +173,7 @@ The plugin gets the keystrokes and mouse clicks sent to the text area, a call wh
 - Tabs are 4 characters wide. The original's are 8.
 - A scroll bar appears only when there is something to scroll. The original always shows both, greyed out when they aren't needed (only the vertical one with Word Wrap on).
 - Tab with text selected indents the selected lines instead of replacing the selection. Shift+Tab removes one level of indentation (a tab, or up to 4 spaces) from the current line or every selected line. In the original, both type a tab over the selection.
-- Tab types spaces, up to the next tab stop, instead of a tab character, and indenting a line adds 4 spaces. `tabs_to_spaces=false` in the config file (see [Settings](#settings)) brings back the tab character. Tabs already in a file are left as they are. The original always types a tab.
+- Tab types spaces, up to the next tab stop, instead of a tab character, and indenting a line adds 4 spaces, in front of any tab the line starts with. `tabs_to_spaces=false` in the config file (see [Settings](#settings)) brings back the tab character. Tabs already in a file are left as they are. The original always types a tab.
 - The editor calls itself n7e_pad, not Notepad: in the title bar (`Untitled - n7e_pad`), message boxes, Help > About n7e_pad and the Go To warning.
 - There is no Search with Bing item (Ctrl+E) in the Edit menu.
 - There is no Send Feedback item in the Help menu.
