@@ -106,13 +106,13 @@ You are reviewing Forgejo pull request #<PR> of craig/n7e_pad, "<title>", and po
 Read C:\Development\n7e_pad\CLAUDE.md first.
 - The change: `git -C <worktree> diff <start commit>..HEAD` in the worktree <worktree> (`git -C <worktree> log <start commit>..HEAD` for its commits).
 - What it is for: Forgejo issue #N (or: the requests on PR #N). Read it, and the PR, with `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Development\n7e_pad\.claude\skills\start-work\forgejo.ps1 issue -Number N` and `pull -Number <PR>`. Done means: <definition of done>
-- You may build and run tests with $env:CARGO_TARGET_DIR = "$env:TEMP\n7e_pad-target-issue-N-review".
+- Tests: the developer already ran them on this change: <the developer's test result from B5: commands, commit, passed or which failed and why>. Don't run the whole suite again. To check a specific finding you may build and run single tests with $env:CARGO_TARGET_DIR = "$env:TEMP\n7e_pad-target-issue-N-review".
 Check that the change does what "done" means and nothing it shouldn't; look for bugs (give the concrete input or sequence that goes wrong), broken CLAUDE.md conventions and invariants (§4), missing or weakened tests, startup cost not measured (§5), CLAUDE.md and README not updated, and, on a v1 base, anything that isn't a bug fix.
 Write the review to a file in <scratchpad> (UTF-8, no BOM): a first line `**Review** (<model>, <effort> effort)`, then the findings most severe first, each with `path:line`, what is wrong, how it goes wrong, a suggested fix, and **must fix** or **suggestion**; if you found nothing worth changing, say so plainly. Post it with `forgejo.ps1 comment -Number <PR> -BodyFile <file>`. Never print the FORGEJO_TOKEN or the server's hostname.
 End with the comment's URL and the findings.
 ```
 
-Note `git -C <worktree> rev-parse HEAD` (the head before the fixes), then send the developer the review with `SendMessage`: "The review is on the PR: <url>. <findings in full>. Answer it as in B6." When it comes back, send the **same reviewer** the developer's answer with `SendMessage`: "The developer answered: <url>. Its fixes are `<head before>..HEAD`. Check them once and post a follow-up comment on the PR in the same form." Send anything still "must fix" back to the developer once more. There is no third round: whatever is still open stays on the PR, for the user. Then tell the developer: "Carry on from B7."
+Note `git -C <worktree> rev-parse HEAD` (the head before the fixes), then send the developer the review with `SendMessage`: "The review is on the PR: <url>. <findings in full>. Answer it as in B6." When it comes back, send the **same reviewer** the developer's answer with `SendMessage`: "The developer answered: <url>. Its fixes are `<head before>..HEAD`, tested by the developer: <its test result>. Check them once, without running the whole suite again, and post a follow-up comment on the PR in the same form." Send anything still "must fix" back to the developer once more. There is no third round: whatever is still open stays on the PR, for the user. Then tell the developer: "Carry on from B7."
 
 If the review found nothing, tell the developer: "The review found nothing. Carry on from B7."
 
@@ -179,9 +179,11 @@ The issue is where the user follows the work, so **post a comment on the issue**
 
 When done, build in release and run the whole suite (`cargo build --release`, then `cargo test`, in the background if it may take more than two minutes). If tests fail, fix them; if a failure is unrelated to this work (fails on `origin/<base>` too), say so on the issue and in the PR rather than hiding it. Never skip or weaken a test to get green.
 
+This run is the one the commit skill (B4) and the reviewer (A5) rely on, so neither runs the suite again: note its result (passed, how many tests, any unrelated failures and why) and change no file after it. If you do change one, run the suite again.
+
 ## B4. Commit and push
 
-Commit with the `commit` skill, in the worktree, passing `push` and noting that the branch is `issue-N-<slug>` (not `main` or `v1`), so its branch check expects it. Its rules hold: signed commits by `n7e_dev1`, one change per commit, no Claude/AI attribution. Mention the issue in the commit bodies where it helps (`Part of #N`).
+Commit with the `commit` skill, in the worktree, passing `push` and noting that the branch is `issue-N-<slug>` (not `main` or `v1`), so its branch check expects it. Also pass B3's result, saying the tests were already run on this exact tree (for example `tests already run on this exact tree: cargo build --release and cargo test passed, 412 tests`), so it doesn't build and test everything again. Its rules hold: signed commits by `n7e_dev1`, one change per commit, no Claude/AI attribution. Mention the issue in the commit bodies where it helps (`Part of #N`).
 
 Push only the issue's branch: `git push -u origin issue-N-<slug>`. If the push is rejected, stop and say so in your report; never force-push.
 
@@ -228,7 +230,7 @@ Finally post a short comment on the issue: `Pull request: <url>`, with one line 
 
 **v1 too:** if this fixes a bug `v1` also has, say so in the PR and in your report, so the user can be offered the fix on `v1` afterwards. Don't do it in this run.
 
-Then **stop for the review**: end your turn with `PR opened: <url>` and a short summary of what changed, the tests and their results, and anything you are unsure of. The session that started you has another agent review the PR and comment on it, then hands the work back to you.
+Then **stop for the review**: end your turn with `PR opened: <url>` and a short summary of what changed, the tests and their results (the commands run, the commit they ran on, passed or which failed and why), and anything you are unsure of. The session that started you has another agent review the PR and comment on it, then hands the work back to you.
 
 ## B6. Answer the review
 
@@ -239,7 +241,7 @@ The review is a comment on the PR. Take each finding in turn: fix it, or say why
 - <finding, in a line>: fixed in <commit> / not changed, because ...
 ```
 
-End your turn with that comment's URL and the same list. The reviewer checks your fixes once and may post more; answer those the same way, in a new comment. When told "Carry on from B7", go on.
+End your turn with that comment's URL, the same list and the result of the tests you ran (commands, commit, passed or which failed); the commit skill and the reviewer take that result rather than running them again. The reviewer checks your fixes once and may post more; answer those the same way, in a new comment. When told "Carry on from B7", go on.
 
 ## B7. Report
 
