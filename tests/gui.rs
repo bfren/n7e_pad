@@ -2138,6 +2138,27 @@ fn the_session_keeps_the_scroll_position() {
     }
 }
 
+/// sessions.dll loads after lines.dll, so lines.dll has the startup control
+/// when the restore puts the first document into it: the strip must still be
+/// as wide as that document's line count needs (3 digits for 100 lines), with
+/// Word Wrap on or off.
+#[test]
+fn a_restored_document_gets_its_line_number_strip() {
+    let side = |pad: &Pad| { let e = pad.edit(); window_size(e).0 - client_size(e).0 };
+    let inst = sessions_install("sesslines", &["lines"]);
+    let file = session_file(&inst);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, session_bytes(&[("", Some(&"x\r\n".repeat(99)), true)])).unwrap();
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    let three = side(&pad);
+    set_text(pad.edit(), "x\r\n");
+    let one_line = side(&pad);
+    // 99 line breaks make 100 lines: three digits, one more than a single line needs.
+    assert!(three > one_line, "100 lines need a wider strip than 1: {three} against {one_line}");
+    pad.close_discarding();
+}
+
 /// A file whose folder or drive can't be reached (an unplugged drive, an
 /// offline share) isn't counted as deleted: it stays in the session for when
 /// it is back. One deleted from a folder that is there is left out. A share

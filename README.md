@@ -155,7 +155,7 @@ The Sessions menu is a plugin too, `sessions.dll`: it lists the documents open i
 - If the session file can't be written, closing says so and asks about each unsaved document as usual. If it can't be read at startup (damaged, say), that is said too, and it is left alone: the window then asks as usual and doesn't write over it. Move or delete the file to start afresh.
 - The session is saved only on closing and logoff: there is no saving every few minutes yet, so if n7e pad or Windows crashes, what was typed since n7e pad was last closed is lost.
 
-**Upgrading from a release before the rename:** the plugin was called `files.dll` (the Files menu) before it became `sessions.dll` (the Sessions menu). The session and its files are the same, so nothing is lost, but unzipping a new release over an old install leaves the old `plugins\files.dll` in place. Delete it: with both there, two menus appear, the old plugin keeps the session, and the new one reports that it could not take it.
+**Upgrading from a release before the rename:** the plugin was called `files.dll` (the Files menu) before it became `sessions.dll` (the Sessions menu). The session and its files are the same, so nothing is lost, but unzipping a new release over an old install leaves the old `plugins\files.dll` in place. Delete it: with both there, two menus appear ("Files" and "Sessions", both listing the documents), the old plugin keeps the session, and the new one quietly runs without it.
 
 Writing one: a plugin exports a single C function, `n7e_plugin_init`, and talks to the editor through two tables of function pointers, so it can be written in Rust, C, Zig or anything else that builds a DLL. The editor gives the plugin:
 
