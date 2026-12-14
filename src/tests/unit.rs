@@ -233,7 +233,12 @@ fn spaces_reach_the_next_tab_stop() {
     assert_eq!(n("abcdef\r\nxy", 10), 2, "columns count from the caret's line");
     assert_eq!(n("abcdef\nx", 8), 3);
     assert_eq!(n("abcdef\rx", 8), 3, "a lone CR ends a line too");
-    assert_eq!(n("\u{1F600}x", 3), 2, "an emoji is one column, not two");
+    assert_eq!(n("\u{1F600}x", 3), 1, "an emoji is two columns, as the control draws it");
+    assert_eq!(n("中x", 2), 1, "so is a CJK character");
+    assert_eq!(n("中", 1), 2);
+    assert_eq!(n("\u{FF21}\u{AC00}\u{20000}", 4), 2, "fullwidth, Hangul, a CJK extension pair");
+    assert_eq!(n("é\u{3B1}\u{2192}", 3), 1, "accented, Greek and symbols are one column");
+    assert_eq!(spaces_to_tab_stop(&[0xD800, b'x' as u16], 2), 2, "a lone surrogate is one column");
     assert_eq!(n("abc", 99), 1, "a caret past the end is clamped");
 }
 

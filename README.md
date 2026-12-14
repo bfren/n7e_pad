@@ -87,7 +87,7 @@ window_maximized=false
 
 You can edit it in any text editor, n7e pad included, even while n7e pad is open: when a window closes it writes only the settings you changed in that window, and keeps every other line, comments too. Delete a line and that setting is back at its default next time (a window may write the line again, with the default value). Names it doesn't know and values it can't read are ignored, and out-of-range values fall back to the defaults. Delete the file to go back to the defaults. A change you make in the file takes effect in windows opened after it.
 
-One setting has no menu item, so the file is the place to change it: `tabs_to_spaces`. While it is `true`, the default, Tab types spaces up to the next tab stop (tab stops are every 4 columns) instead of a tab character, and Tab with text selected, like Vim keys' `>`, indents each line with 4 spaces. Set it to `false` for tab characters, as in the original. Either way, tabs already in a file stay tabs, and Shift+Tab removes either kind of indentation.
+One setting has no menu item, so the file is the place to change it: `tabs_to_spaces`. While it is `true`, the default, Tab types spaces up to the next tab stop (tab stops are every 4 columns, and a CJK character or an emoji counts as 2) instead of a tab character, and Tab with text selected, like Vim keys' `>`, indents each line with 4 spaces. Set it to `false` for tab characters, as in the original. Either way, tabs already in a file stay tabs, and Shift+Tab removes either kind of indentation.
 
 ### Explorer context menu
 
