@@ -60,7 +60,9 @@ cargo build --release
 cargo test
 ```
 
-Run `cargo test` in the background if it may take more than two minutes. If anything fails, stop and report it with the output; don't commit. If the user says the tests were already run on this exact tree, skip this. Don't check every intermediate commit unless the user asks; say in the final report that only the last one was tested.
+Run `cargo test` in the background if it may take more than two minutes. If anything fails, stop and report it with the output; don't commit.
+
+**Skip this step if the tests were already run on this exact tree**: the user says so, or the request says so because another skill (such as `start-work`) ran them just before calling this one and passed the result along. Don't run them again in that case; carry the result it gave (passed, or which failures are unrelated and why) into the report. Run them yourself only if the tree has changed since (a file edited after that run), or the request gives no result. Don't check every intermediate commit unless the user asks; say in the final report that only the last one was tested.
 
 ## 4. Make each commit
 

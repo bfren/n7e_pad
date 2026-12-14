@@ -57,12 +57,13 @@ Look at the code the issue touches (the code map in `CLAUDE.md` §4 says where t
 
 | Size | Looks like | Developer | Reviewer |
 |---|---|---|---|
-| Small | Docs, a skill or a `tools/` script; a fix in one place with an obvious test; no change to startup or loading | `sonnet`, `medium` | `sonnet`, `high` |
-| Medium | A feature or fix across a few functions of the host or one plugin, with new `tests/gui.rs` tests | `sonnet`, `high` | `opus`, `high` |
-| Large | State many paths share (several documents, Word Wrap's rebuild, the status bar), startup or loading (needs `tools/bench.ps1`), or a design choice the issue leaves open | `opus`, `high` | `opus`, `xhigh` |
-| Critical | Anything that can lose or damage the user's text or files (Save, Open, the session, undo, out-of-memory paths), threads, or the plugin ABI | `opus`, `xhigh` | `opus`, `max` |
+| Trivial | Docs, README, a skill, a comment or a `tools/` script; or a very simple Rust change: a few lines in one place whose rightness is plain from the diff (a message's wording, a constant, an obvious one-line fix), touching nothing a Large or Critical row names | `sonnet`, `low` | none: skip A5 |
+| Small | A fix in one place with an obvious test; no change to startup or loading | `sonnet`, `medium` | `sonnet`, `medium` |
+| Medium | A feature or fix across a few functions of the host or one plugin, with new `tests/gui.rs` tests | `sonnet`, `high` | `sonnet`, `high` |
+| Large | State many paths share (several documents, Word Wrap's rebuild, the status bar), startup or loading (needs `tools/bench.ps1`), or a design choice the issue leaves open | `opus`, `medium` | `opus`, `high` |
+| Critical | Anything that can lose or damage the user's text or files (Save, Open, the session, undo, out-of-memory paths), threads, or the plugin ABI | `opus`, `high` | `opus`, `xhigh` |
 
-When it falls between two rows, take the larger. `xhigh` and `max` are for Large and Critical only (the user's decision, 2026-12-11: fine when really needed).
+**Spend tokens where they buy something** (the user's decision, 2026-12-14, replacing that of 2026-12-11; runs were using too many). Opus is for Large and Critical work only, where judgment about shared state, data loss or design really pays; Sonnet does everything else. When it falls between two rows, take the *smaller* unless the larger row's reason (data loss, threads, the ABI, startup) actually applies. `xhigh` is for the Critical review only, and `max` is never used unless the user asks for it in their notes. Don't let a long issue text or many comments push the size up: size the *code change*.
 
 ## A3. Set up a worktree
 
@@ -99,20 +100,22 @@ Wait for it to finish; don't poll it. While it runs, don't change the worktree o
 
 ## A5. Have the PR reviewed
 
-When the developer comes back with the PR opened, start a **second, new** agent to review the PR and comment on it. A new agent doesn't share the developer's assumptions. Give it `subagent_type` `general-purpose`, the reviewer's `model` and `effort` from A2, `description` `Review PR <number>`, and this prompt:
+For a Trivial change there is no review agent, to save tokens (the user's decision, 2026-12-14): tell the developer "No review for a Trivial change. Carry on from B7." and go on to A6. But first glance at the PR's diff: if it came out bigger or riskier than Trivial (more than a few lines of Rust, or code a Large or Critical row names), have it reviewed at the row it really fits.
+
+Otherwise, when the developer comes back with the PR opened, start a **second, new** agent to review the PR and comment on it. A new agent doesn't share the developer's assumptions. Give it `subagent_type` `general-purpose`, the reviewer's `model` and `effort` from A2, `description` `Review PR <number>`, and this prompt:
 
 ```text
 You are reviewing Forgejo pull request #<PR> of craig/n7e_pad, "<title>", and posting your review on it as a comment. Don't edit any file, commit or push.
 Read C:\Development\n7e_pad\CLAUDE.md first.
 - The change: `git -C <worktree> diff <start commit>..HEAD` in the worktree <worktree> (`git -C <worktree> log <start commit>..HEAD` for its commits).
 - What it is for: Forgejo issue #N (or: the requests on PR #N). Read it, and the PR, with `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Development\n7e_pad\.claude\skills\start-work\forgejo.ps1 issue -Number N` and `pull -Number <PR>`. Done means: <definition of done>
-- You may build and run tests with $env:CARGO_TARGET_DIR = "$env:TEMP\n7e_pad-target-issue-N-review".
+- Tests: the developer already ran them on this change: <the developer's test result from B5: commands, commit, passed or which failed and why>. Don't run the whole suite again. Mostly, read the code. Only to confirm a bug you suspect, build and run single tests with $env:CARGO_TARGET_DIR = "$env:TEMP\n7e_pad-target-issue-N-review", sending the output to a log file and reading only its `test result:` lines and any failure.
 Check that the change does what "done" means and nothing it shouldn't; look for bugs (give the concrete input or sequence that goes wrong), broken CLAUDE.md conventions and invariants (§4), missing or weakened tests, startup cost not measured (§5), CLAUDE.md and README not updated, and, on a v1 base, anything that isn't a bug fix.
 Write the review to a file in <scratchpad> (UTF-8, no BOM): a first line `**Review** (<model>, <effort> effort)`, then the findings most severe first, each with `path:line`, what is wrong, how it goes wrong, a suggested fix, and **must fix** or **suggestion**; if you found nothing worth changing, say so plainly. Post it with `forgejo.ps1 comment -Number <PR> -BodyFile <file>`. Never print the FORGEJO_TOKEN or the server's hostname.
 End with the comment's URL and the findings.
 ```
 
-Note `git -C <worktree> rev-parse HEAD` (the head before the fixes), then send the developer the review with `SendMessage`: "The review is on the PR: <url>. <findings in full>. Answer it as in B6." When it comes back, send the **same reviewer** the developer's answer with `SendMessage`: "The developer answered: <url>. Its fixes are `<head before>..HEAD`. Check them once and post a follow-up comment on the PR in the same form." Send anything still "must fix" back to the developer once more. There is no third round: whatever is still open stays on the PR, for the user. Then tell the developer: "Carry on from B7."
+Note `git -C <worktree> rev-parse HEAD` (the head before the fixes), then send the developer the review with `SendMessage`: "The review is on the PR: <url>. <findings in full>. Answer it as in B6." When it comes back, and only if the review had a **must fix**, send the **same reviewer** the developer's answer with `SendMessage`: "The developer answered: <url>. Its fixes are `<head before>..HEAD`, tested by the developer: <its test result>. Check only those fixes, once, without running the whole suite again, and post a short follow-up comment on the PR in the same form." If it had only suggestions, skip the follow-up: check the answer yourself from its comment and `git diff --stat`. Send anything still "must fix" back to the developer once more. There is no third round: whatever is still open stays on the PR, for the user. Then tell the developer: "Carry on from B7."
 
 If the review found nothing, tell the developer: "The review found nothing. Carry on from B7."
 
@@ -177,11 +180,15 @@ The issue is where the user follows the work, so **post a comment on the issue**
 
 ## B3. Test
 
-When done, build in release and run the whole suite (`cargo build --release`, then `cargo test`, in the background if it may take more than two minutes). If tests fail, fix them; if a failure is unrelated to this work (fails on `origin/<base>` too), say so on the issue and in the PR rather than hiding it. Never skip or weaken a test to get green.
+While working, run only the tests that cover what you changed (`cargo test -p <crate> <name>`, or `--test gui <name>`). When done, build in release and run the whole suite (`cargo build --release`, then `cargo test`, in the background if it may take more than two minutes).
+
+**Keep test output out of your context:** it is the biggest token cost of a run. Send every cargo command's output to a log file in the scratchpad (`cargo test *> <log>`), then read only what you need: the `test result:` lines, and for a failure its `---- name stdout ----` block and the `failures:` list (`Select-String -Path <log> -Pattern 'test result:|FAILED|panicked|^error'`). Never read a whole build or test log, and don't re-run a passing suite to look at it again. If tests fail, fix them; if a failure is unrelated to this work (fails on `origin/<base>` too), say so on the issue and in the PR rather than hiding it. Never skip or weaken a test to get green.
+
+This run is the one the commit skill (B4) and the reviewer (A5) rely on, so neither runs the suite again: note its result (passed, how many tests, any unrelated failures and why) and change no file after it. If you do change one, run the suite again.
 
 ## B4. Commit and push
 
-Commit with the `commit` skill, in the worktree, passing `push` and noting that the branch is `issue-N-<slug>` (not `main` or `v1`), so its branch check expects it. Its rules hold: signed commits by `n7e_dev1`, one change per commit, no Claude/AI attribution. Mention the issue in the commit bodies where it helps (`Part of #N`).
+Commit with the `commit` skill, in the worktree, passing `push` and noting that the branch is `issue-N-<slug>` (not `main` or `v1`), so its branch check expects it. Also pass B3's result, saying the tests were already run on this exact tree (for example `tests already run on this exact tree: cargo build --release and cargo test passed, 412 tests`), so it doesn't build and test everything again. Its rules hold: signed commits by `n7e_dev1`, one change per commit, no Claude/AI attribution. Mention the issue in the commit bodies where it helps (`Part of #N`).
 
 Push only the issue's branch: `git push -u origin issue-N-<slug>`. If the push is rejected, stop and say so in your report; never force-push.
 
@@ -228,7 +235,7 @@ Finally post a short comment on the issue: `Pull request: <url>`, with one line 
 
 **v1 too:** if this fixes a bug `v1` also has, say so in the PR and in your report, so the user can be offered the fix on `v1` afterwards. Don't do it in this run.
 
-Then **stop for the review**: end your turn with `PR opened: <url>` and a short summary of what changed, the tests and their results, and anything you are unsure of. The session that started you has another agent review the PR and comment on it, then hands the work back to you.
+Then **stop for the review**: end your turn with `PR opened: <url>` and a short summary of what changed, the tests and their results (the commands run, the commit they ran on, passed or which failed and why), and anything you are unsure of. The session that started you has another agent review the PR and comment on it, then hands the work back to you.
 
 ## B6. Answer the review
 
@@ -239,7 +246,7 @@ The review is a comment on the PR. Take each finding in turn: fix it, or say why
 - <finding, in a line>: fixed in <commit> / not changed, because ...
 ```
 
-End your turn with that comment's URL and the same list. The reviewer checks your fixes once and may post more; answer those the same way, in a new comment. When told "Carry on from B7", go on.
+End your turn with that comment's URL, the same list and the result of the tests you ran (commands, commit, passed or which failed); the commit skill and the reviewer take that result rather than running them again. The reviewer checks your fixes once and may post more; answer those the same way, in a new comment. When told "Carry on from B7", go on.
 
 ## B7. Report
 
