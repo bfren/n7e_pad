@@ -209,10 +209,10 @@ pub const IDM_OUTDENT: u16 = 1000;
 pub const IDM_REDO: u16 = 1002;
 pub const IDM_CLOSE: u16 = 1003;
 pub const IDM_LASTDOC: u16 = 1004;
-/// files.dll's menu is the first a plugin adds: its items are `FILES_FIRST + i`.
-pub const FILES_FIRST: u16 = 0x8000;
-/// The menu bar with files.dll: File, Edit, Format, View, Files, Help.
-pub const FILES_MENU: i32 = 4;
+/// sessions.dll's menu is the first a plugin adds: its items are `SESSIONS_FIRST + i`.
+pub const SESSIONS_FIRST: u16 = 0x8000;
+/// The menu bar with sessions.dll: File, Edit, Format, View, Sessions, Help.
+pub const SESSIONS_MENU: i32 = 4;
 
 const SMTO_ABORTIFHUNG: u32 = 2;
 pub const TIMEOUT: Duration = Duration::from_secs(10);
@@ -508,6 +508,13 @@ impl Pad {
         }
     }
 
+    /// The text of the menu bar's `pos`-th item, accelerator `&` included.
+    pub fn menu_title(&self, pos: i32) -> String {
+        let mut buf = [0u16; 128];
+        let n = unsafe { GetMenuStringW(GetMenu(self.hwnd), pos as u32, buf.as_mut_ptr(), 128, 0x400) }.max(0) as usize;
+        String::from_utf16_lossy(&buf[..n])
+    }
+
     pub fn on_a_monitor(&self) -> bool { unsafe { MonitorFromWindow(self.hwnd, 0) != 0 } }
 
     pub fn rect(&self) -> [i32; 4] { let mut r = [0; 4]; unsafe { GetWindowRect(self.hwnd, &mut r) }; r }
@@ -600,7 +607,7 @@ pub fn plugin_build_dir() -> &'static Path {
         let release = !cfg!(debug_assertions);
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let mut cmd = Command::new(cargo);
-        cmd.args(["build", "--locked", "-p", "n7e_vim", "-p", "n7e_lines", "-p", "n7e_files", "-p", "n7e_testplug", "--manifest-path"])
+        cmd.args(["build", "--locked", "-p", "n7e_vim", "-p", "n7e_lines", "-p", "n7e_sessions", "-p", "n7e_testplug", "--manifest-path"])
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
             .arg("--target-dir").arg(&target);
         if release { cmd.arg("--release"); }

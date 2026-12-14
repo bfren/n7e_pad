@@ -1878,7 +1878,7 @@ fn main() {
         a.fr_msg = RegisterWindowMessageW(wz!("commdlg_FindReplace"));
 
         let file = parse_cmdline();
-        // files.dll brings its session back here, at the first document.
+        // sessions.dll brings its session back here, at the first document.
         new_document();
         if let Some(mut p) = file {
             if !exists(&p) {
@@ -1889,7 +1889,7 @@ fn main() {
                 if !has_ext && exists(&with_txt) { p = with_txt; }
             }
             if exists(&p) {
-                // Beside the session's documents, if files.dll restored any.
+                // Beside the session's documents, if sessions.dll restored any.
                 open_path(p, None);
             } else if let Some(i) = find_doc(&p) {
                 // Gone from disk, but in the session with its text.
