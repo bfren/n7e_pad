@@ -8,6 +8,10 @@ Forgejo API helper for the start-work skill. Keep this file ASCII (CLAUDE.md sec
   forgejo.ps1 prs     -Head issue-42-foo            open PRs from that branch, as JSON
   forgejo.ps1 pr      -Head issue-42-foo -Base main -Title "..." -BodyFile b.md
                                                     open a PR, prints its URL
+  forgejo.ps1 labels                                the repo's labels (name, description), as JSON
+  forgejo.ps1 search  -Query "word wrap"            up to 20 issues, open and closed, matching the words, as JSON
+  forgejo.ps1 create  -Title "..." -BodyFile b.md [-Labels bug,enhancement]
+                                                    open an issue, prints its URL (create-issue skill)
 
 The token comes from $env:FORGEJO_TOKEN (the user's environment) and is never printed.
 The server comes from $env:FORGEJO_URL, else from the origin remote's host (see below).
@@ -16,8 +20,10 @@ otherwise mangle non-ASCII text in a string body.
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('issue', 'pull', 'comment', 'prs', 'pr')]
+    [ValidateSet('issue', 'pull', 'comment', 'prs', 'pr', 'labels', 'search', 'create')]
     [string]$Action,
+    [string]$Query,
+    [string[]]$Labels,
     [int]$Number,
     [string]$BodyFile,
     [string]$Head,
@@ -168,6 +174,31 @@ switch ($Action) {
     'pr' {
         if (-not $Head -or -not $Title) { Write-Error '-Head and -Title are required'; exit 2 }
         $r = Invoke-Forgejo POST '/pulls' @{ head = $Head; base = $Base; title = $Title; body = (Read-Body) }
+        Write-Utf8 $r.html_url
+    }
+    'labels' {
+        $l = @(Invoke-Forgejo GET '/labels?limit=100' | ForEach-Object { [ordered]@{ name = $_.name; description = $_.description } })
+        Write-Utf8 (ConvertTo-Json -InputObject $l -Depth 3)
+    }
+    'search' {
+        if (-not $Query) { Write-Error '-Query is required'; exit 2 }
+        $found = @(Invoke-Forgejo GET "/issues?state=all&type=issues&limit=20&q=$([Uri]::EscapeDataString($Query))" | ForEach-Object {
+            [ordered]@{ number = $_.number; title = $_.title; state = $_.state; url = $_.html_url } })
+        Write-Utf8 (ConvertTo-Json -InputObject $found -Depth 3)
+    }
+    'create' {
+        if (-not $Title) { Write-Error '-Title is required'; exit 2 }
+        $req = [ordered]@{ title = $Title; body = (Read-Body) }
+        if ($Labels) {
+            # The API takes label ids; refuse an unknown name rather than drop it.
+            $all = @(Invoke-Forgejo GET '/labels?limit=100')
+            $req.labels = @(foreach ($name in $Labels) {
+                $hit = @($all | Where-Object { $_.name -eq $name })
+                if (-not $hit) { Write-Error "No label named '$name' (see: labels)"; exit 2 }
+                $hit[0].id
+            })
+        }
+        $r = Invoke-Forgejo POST '/issues' $req
         Write-Utf8 $r.html_url
     }
 }
