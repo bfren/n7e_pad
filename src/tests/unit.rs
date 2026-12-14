@@ -441,6 +441,31 @@ fn files_round_trip_on_disk() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 8.3 short names are expanded, also in the folder of a file not there yet.
+#[test]
+fn long_path_expands_short_names() {
+    let top = std::env::temp_dir().join(format!("n7e_pad_unit_long_{}", std::process::id()));
+    let dir = top.join("a long folder name");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a file.txt"), b"").unwrap();
+    let mut buf = [0u16; 1024];
+    let n = unsafe { GetShortPathNameW(wide(dir.to_str().unwrap()).as_ptr(), buf.as_mut_ptr(), 1024) } as usize;
+    assert!(n > 0 && n < 1024);
+    let short = String::from_utf16(&buf[..n]).unwrap();
+    let lp = |s: &str| String::from_utf16(&text::long_path(w(s))).unwrap();
+    let long = lp(dir.to_str().unwrap()); // TEMP itself may be short (GitHub's runners)
+    assert!(long.ends_with("\\a long folder name"), "{long}");
+    assert_eq!(lp(&format!("{short}\\a file.txt")), format!("{long}\\a file.txt"));
+    assert_eq!(lp(&format!("{short}\\new.txt")), format!("{long}\\new.txt"), "the folder of a file not there yet");
+    let gone = format!("{short}\\no such dir\\x.txt");
+    assert_eq!(lp(&gone), gone, "nothing to look up: unchanged");
+    let root = format!("{}NO_SUC~1.TXT", &long[..3]);
+    assert_eq!(lp(&root), root, "a drive root keeps its backslash");
+    let typed = format!("{}\\A FILE.TXT", long.to_uppercase());
+    assert_eq!(lp(&typed), typed, "no short name: left as typed, case and all");
+    std::fs::remove_dir_all(&top).unwrap();
+}
+
 #[test]
 fn write_keeps_hard_links() {
     // Writing in place is what keeps hard links (and ACLs) intact.
