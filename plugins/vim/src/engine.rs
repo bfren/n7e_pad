@@ -291,6 +291,26 @@ fn char_at(t: &[u16], i: usize) -> u32 {
 fn units(ch: u32) -> Vec<u16> {
     if ch < 0x10000 { vec![ch as u16] } else { vec![0xD800 + ((ch - 0x10000) >> 10) as u16, 0xDC00 + (ch & 0x3FF) as u16] }
 }
+/// Spaces from `i` to the next 4-column tab stop, as the host's Tab types
+/// them (`logic::spaces_to_tab_stop`): a tab to its stop, `columns` for the rest.
+fn spaces_to_tab_stop(t: &[u16], i: usize) -> usize {
+    let col = char::decode_utf16(t[line_start(t, i)..i].iter().copied()).fold(0, |col, c| match c {
+        Ok('\t') => col + 4 - col % 4,
+        Ok(c) => col + columns(c as u32),
+        Err(_) => col + 1,
+    });
+    4 - col % 4
+}
+/// Columns a character takes: 2 for East Asian wide characters and emoji.
+/// The same table as the host's `logic::columns`; keep the two in step.
+fn columns(c: u32) -> usize {
+    match c {
+        0x1100..=0x115F | 0x2329 | 0x232A | 0x2E80..=0x303E | 0x3040..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+        | 0xFE10..=0xFE19 | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1F300..=0x1F64F
+        | 0x1F680..=0x1F6FF | 0x1F900..=0x1F9FF | 0x1FA70..=0x1FAFF | 0x20000..=0x3FFFD => 2,
+        _ => 1,
+    }
+}
 /// Every character of `src` but line breaks replaced by `with` (`r`).
 fn replace_chars(src: &[u16], with: &[u16]) -> Vec<u16> {
     let mut out = Vec::with_capacity(src.len());
@@ -863,6 +883,11 @@ impl Vim {
                 if r == CR as u32 {
                     out.effects.push(Effect::Edit(cur, e, c.nl.to_vec()));
                     sel(out, cur + c.nl.len());
+                } else if r == TAB as u32 && self.expandtab {
+                    // Vim's `R<Tab><Esc>`: each character becomes spaces to the next tab stop.
+                    let sp = spaces_to_tab_stop(t, cur) + 4 * (n - 1);
+                    out.effects.push(Effect::Edit(cur, e, vec![SP; sp]));
+                    sel(out, cur + sp - 1);
                 } else {
                     let with = units(r);
                     let new = replace_chars(&t[cur..e], &with);
@@ -1821,6 +1846,7 @@ mod tests {
 
     /// With the host's tabs_to_spaces (Vim's 'expandtab'), `>` indents with 4
     /// spaces in front of whatever is there already; `<` takes them off again.
+    /// `r<Tab>` writes spaces.
     #[test] fn expandtab_indents_with_spaces() {
         let et = |text: &str, keys: &str| { let mut b = Buf::new(text); b.v.expandtab = true; b.keys(keys); b };
         let b = et("x\n  a\nb", "j>>");
@@ -1830,6 +1856,15 @@ mod tests {
         assert_eq!(et("a\r\nb", ">j").text(), "    a\r\n    b");
         assert_eq!(et("x", ">>.").text(), "        x");
         assert_eq!(et("x", ">><<").text(), "x");
+        // r<Tab> is Vim's R<Tab><Esc>: spaces to the next tab stop, the cursor on the last.
+        let b = et("abcd", "lr\t");
+        assert_eq!((b.text().as_str(), b.at()), ("a   cd", 3));
+        assert_eq!(et("abcdef", "l2r\t").text(), "a       def", "a whole stop for each further character");
+        assert_eq!(et("中ab", "lr\t").text(), "中  b", "a wide character is two columns");
+        assert_eq!(et("\tab", "lr\t").text(), "\t    b", "a tab to its stop");
+        assert_eq!(et("abcd", "lr\tl.").text(), "a       d");
+        assert_eq!(et("ab", "vr\t").text(), "\tb", "Visual r writes a tab, as in Vim");
+        assert_eq!(run("abcd", "r\t").text(), "\tbcd", "without expandtab, a tab");
     }
 
     #[test] fn change_and_insert() {
