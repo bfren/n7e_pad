@@ -57,7 +57,7 @@ Look at the code the issue touches (the code map in `CLAUDE.md` §4 says where t
 
 | Size | Looks like | Developer | Reviewer |
 |---|---|---|---|
-| Trivial | Docs, README, a skill, a comment or a `tools/` script; no Rust code changes | `sonnet`, `low` | none: skip A5 |
+| Trivial | Docs, README, a skill, a comment or a `tools/` script; or a very simple Rust change: a few lines in one place whose rightness is plain from the diff (a message's wording, a constant, an obvious one-line fix), touching nothing a Large or Critical row names | `sonnet`, `low` | none: skip A5 |
 | Small | A fix in one place with an obvious test; no change to startup or loading | `sonnet`, `medium` | `sonnet`, `medium` |
 | Medium | A feature or fix across a few functions of the host or one plugin, with new `tests/gui.rs` tests | `sonnet`, `high` | `sonnet`, `high` |
 | Large | State many paths share (several documents, Word Wrap's rebuild, the status bar), startup or loading (needs `tools/bench.ps1`), or a design choice the issue leaves open | `opus`, `medium` | `opus`, `high` |
@@ -100,7 +100,7 @@ Wait for it to finish; don't poll it. While it runs, don't change the worktree o
 
 ## A5. Have the PR reviewed
 
-For a Trivial change there is no review agent: tell the developer "No review for a Trivial change. Carry on from B7." and go on to A6.
+For a Trivial change there is no review agent, to save tokens (the user's decision, 2026-12-14): tell the developer "No review for a Trivial change. Carry on from B7." and go on to A6. But first glance at the PR's diff: if it came out bigger or riskier than Trivial (more than a few lines of Rust, or code a Large or Critical row names), have it reviewed at the row it really fits.
 
 Otherwise, when the developer comes back with the PR opened, start a **second, new** agent to review the PR and comment on it. A new agent doesn't share the developer's assumptions. Give it `subagent_type` `general-purpose`, the reviewer's `model` and `effort` from A2, `description` `Review PR <number>`, and this prompt:
 
