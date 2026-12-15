@@ -350,44 +350,14 @@ unsafe fn refresh_hrange() {
     let a = app();
     KillTimer(a.hwnd, TIMER_HRANGE);
     a.hrange_pending = false;
-    if !a.bars.1 || !scroll_needed().1 || !caret_line_fits() { return; }
+    if !a.bars.1 || !scroll_needed().1 { return; }
     let t = std::time::Instant::now();
     let dlu = (logic::TAB_WIDTH * 4) as u32; // as set_tab_stops
-    let pos = hscroll_info().nPos;
-    // The tab stops stay the same, so the text is where it was; the control would still redraw it all.
-    CallWindowProcW(a.edit_proc, a.edit, WM_SETREDRAW, 0, 0);
     CallWindowProcW(a.edit_proc, a.edit, EM_SETTABSTOPS, 1, &dlu as *const u32 as isize);
-    CallWindowProcW(a.edit_proc, a.edit, WM_SETREDRAW, 1, 0);
+    InvalidateRect(a.edit, null(), 1); // EM_SETTABSTOPS doesn't redraw
     let a = app();
     a.hrange_slow = t.elapsed().as_millis() > 16;
-    let si = hscroll_info();
-    if scroll_needed() != a.bars { layout(); } // redraws as the bar goes
-    else {
-        if si.nPos != pos { InvalidateRect(a.edit, null(), 1); } // the range shrank under the view: the text moved
-        SetScrollInfo(a.edit, SB_HORZ, &si, 1); // the thumb was laid out with redraw off
-    }
-}
-
-fn hscroll_info() -> SCROLLINFO {
-    let mut si = SCROLLINFO { cbSize: core::mem::size_of::<SCROLLINFO>() as u32, fMask: SIF_ALL, ..Default::default() };
-    unsafe { GetScrollInfo(app().edit, SB_HORZ, &mut si) };
-    si
-}
-
-/// Whether the caret's line is no wider than the view, give or take a character.
-/// The bar can only have become needless if the edited line is, so a deletion in a
-/// wider one is left alone: the range stays as it was and the view isn't redrawn.
-unsafe fn caret_line_fits() -> bool {
-    let caret = edit_query(EM_GETCARETINDEX, 0, 0) as usize;
-    let line = edit_query(EM_LINEFROMCHAR, caret, 0) as usize;
-    let start = edit_query(EM_LINEINDEX, line, 0) as usize;
-    let len = edit_query(EM_LINELENGTH, start, 0) as usize;
-    if len == 0 { return true; }
-    // The line's last character: the control gives -1 for the position after the text's end. One out of view has real coordinates; a line wider than 32767 px wraps in the 16 bits and may look narrow, which only costs a refresh.
-    // shortcut: a deletion that takes the widest line away while the caret's line is still wider than the view is not noticed until that line fits (the range is stale meanwhile, as in Windows 10 Notepad); a skipped refresh never leaves a bar that a fitting line made needless.
-    let p = edit_query(EM_POSFROMCHAR, start + len - 1, 0) as u32;
-    let si = hscroll_info();
-    p != u32::MAX && (p & 0xFFFF) as i16 as i32 + si.nPos <= si.nPage as i32 + 16
+    if scroll_needed() != a.bars { layout(); }
 }
 
 /// Which scroll bars have something to scroll: (vertical, horizontal).
