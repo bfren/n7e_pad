@@ -649,6 +649,17 @@ impl Vim {
         self.keys.clear();
     }
 
+    /// In Visual mode, the selection is now (anchor, caret) in `t`: if that
+    /// isn't what Visual mode last showed, something else changed it (another
+    /// plugin moving the lines, Find), so carry on from it rather than from
+    /// stale positions that `d` would delete.
+    pub fn follow_selection(&mut self, t: &[u16], anchor: usize, caret: usize) {
+        if !matches!(self.mode, Mode::Visual | Mode::VisualLine) || anchor == caret { return; }
+        let (s, e) = self.vrange(t);
+        if (if self.cur >= self.anchor { (s, e) } else { (e, s) }) == (anchor, caret) { return; }
+        if caret > anchor { self.anchor = anchor; self.cur = prev_char(t, caret); } else { self.anchor = prev_char(t, anchor); self.cur = caret; }
+    }
+
     pub fn feed(&mut self, k: u16, c: &Ctx) -> Out {
         let mut out = Out { effects: Vec::new(), pass: false };
         if self.cmdline.is_some() {
@@ -1783,6 +1794,22 @@ mod tests {
     }
 
     fn run(text: &str, keys: &str) -> Buf { let mut b = Buf::new(text); b.keys(keys); b }
+
+    #[test] fn visual_follows_a_selection_changed_elsewhere() {
+        // Vj, then another plugin moves those lines below "z" and selects them.
+        let mut b = run("a\nb\nc\nz\n", "Vj");
+        assert_eq!((b.anchor, b.caret), (0, 4));
+        b.t = "c\nz\na\nb\n".encode_utf16().collect();
+        b.v.follow_selection(&b.t, 4, 8);
+        b.keys("d");
+        assert_eq!(b.text(), "c\nz\n");
+        // Unchanged, it keeps its own anchor and cursor.
+        let mut b = run("one two", "wvl");
+        let (a, c) = (b.anchor, b.caret);
+        b.v.follow_selection(&b.t, a, c);
+        b.keys("d");
+        assert_eq!(b.text(), "one o");
+    }
 
     #[test] fn hjkl_and_counts() {
         let b = run("hello\nworld\n", "3l");

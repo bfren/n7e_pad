@@ -214,7 +214,9 @@ fn key(k: u16) -> bool {
     } else {
         st().vim.expandtab = (h.tabs_to_spaces)(h.ctx);
         let nl = unsafe { (h.line_ending)(h.ctx).as_slice() };
-        let ctx = Ctx { t: text(), caret: caret(), nl, page: (h.visible_lines)(h.ctx).max(1), clip: &clipboard };
+        let (t, c, (s, e)) = (text(), caret(), selection());
+        st().vim.follow_selection(t, if c == s { e } else { s }, c);
+        let ctx = Ctx { t, caret: c, nl, page: (h.visible_lines)(h.ctx).max(1), clip: &clipboard };
         st().vim.feed(k, &ctx)
     };
     // One command, one undo step; an insert keeps its group open until Esc.
