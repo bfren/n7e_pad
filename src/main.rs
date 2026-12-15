@@ -326,9 +326,9 @@ unsafe fn edit_call(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             if edit_query(WM_GETTEXTLENGTH, 0, 0) < len || edit_query(EM_GETLINECOUNT, 0, 0) > lines {
                 // The layout takes as long as the text is big: after a slow one, wait for a pause in the typing.
                 let a = app();
-                if a.hrange_slow {
-                    if !core::mem::replace(&mut a.hrange_pending, true) { SetTimer(a.hwnd, TIMER_HRANGE, 50, null()); }
-                } else {
+                if a.hrange_slow && (a.hrange_pending || SetTimer(a.hwnd, TIMER_HRANGE, 50, null()) != 0) {
+                    a.hrange_pending = true;
+                } else { // no timer to be had: don't leave the range stale
                     refresh_hrange();
                 }
             }
@@ -1783,7 +1783,8 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             DefWindowProcW(h, m, w, l)
         }
         WM_CHECK_FILE => { check_file(); 0 }
-        WM_TIMER if w == TIMER_HRANGE => { refresh_hrange(); 0 }
+        // Not inside one of the control's own loops (a scroll-bar drag): the timer comes again.
+        WM_TIMER if w == TIMER_HRANGE => { if a.edit_depth == 0 { refresh_hrange(); } 0 }
         WM_SETFOCUS => { if a.edit != 0 { SetFocus(a.edit); } 0 }
         WM_INITMENUPOPUP => { init_menu(); plugins::menu_opening(w as HMENU); 0 }
         WM_COMMAND => {
