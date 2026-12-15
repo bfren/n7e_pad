@@ -869,6 +869,37 @@ fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     pad.type_text("\x08");
     assert_eq!(pad.text(), "x".repeat(10));
     assert_eq!(bars(), (false, false), "long line shortened by typing");
+    // Deleting one character at a time (as the newer Notepad does): the range
+    // shrinks with the text, and once nothing needs scrolling the view is back at
+    // the left edge and the bar is gone.
+    // Also zoomed in, where the range is in bigger pixels.
+    for zoom in 0..3 {
+        set_text(pad.edit(), &"x".repeat(300));
+        pad.caret_to_end();
+        let (full, _, _) = hscroll(pad.edit());
+        let (mut last, mut shrank) = (full, false);
+        for n in 1..=300 {
+            pad.type_text("\x08");
+            let (range, page, pos) = hscroll(pad.edit());
+            assert!(range <= last, "zoom step {zoom}: range grew from {last} to {range} after {n} deletes");
+            shrank |= range + 100 < full;
+            if bars() == (false, false) {
+                assert_eq!(pos, 0, "zoom step {zoom}: view still scrolled after {n} deletes (range {range}, page {page})");
+                break;
+            }
+            last = range;
+            assert!(n < 300, "zoom step {zoom}: bar still in view with one character left");
+        }
+        assert!(shrank, "zoom step {zoom}: range never shrank from {full}");
+        pad.command(IDM_ZOOMIN);
+    }
+    pad.command(IDM_ZOOMRESET);
+    // Deleting in a line that isn't the widest leaves the bar and the range as they are.
+    set_text(pad.edit(), &format!("{}\r\n{}", "x".repeat(300), "y".repeat(200)));
+    let widest = hscroll(pad.edit()).0;
+    pad.set_sel(302 + 200, 302 + 200);
+    for _ in 0..50 { pad.type_text("\x08"); }
+    assert_eq!((bars(), hscroll(pad.edit()).0), ((false, true), widest), "shorter line edited");
     // With two long lines the bar stays until both are short.
     set_text(pad.edit(), &format!("{}\r\n{}", "x".repeat(5000), "y".repeat(5000)));
     pad.set_sel(5002 + 10, -1);

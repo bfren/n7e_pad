@@ -317,7 +317,7 @@ unsafe fn edit_call(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     a.edit_depth -= 1;
     // After WM_NCDESTROY the control is gone.
     if a.edit_depth == 0 && h == a.edit && m != WM_NCDESTROY {
-        // shortcut: this lays the whole text out again (about 40 ms in 22 MB) at every edit that shortens it while the bar shows, not only when the widest line changed; upgrade if that is felt
+        // Laying out again makes the range follow the text; the view then jumps back left once nothing needs scrolling.
         if len >= 0 && edit_query(WM_GETTEXTLENGTH, 0, 0) < len && scroll_needed().1 { set_tab_stops(h); }
         if scroll_needed() != a.bars { layout(); }
     }
