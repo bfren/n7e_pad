@@ -242,6 +242,21 @@ fn spaces_reach_the_next_tab_stop() {
     assert_eq!(n("abc", 99), 1, "a caret past the end is clamped");
 }
 
+/// The lines the horizontal bar may still be needed for (Word Wrap off).
+#[test]
+fn maybe_wide_line_bounds_each_line() {
+    // 10 px a character, 40 px a tab, 20 px past ASCII; a 50 px view.
+    let f = |s: &str, from: usize| maybe_wide_line(&w(s), from, 50, 10, 40);
+    assert_eq!(f("", 0), None);
+    assert_eq!(f("abcd\r\nabcde", 0), Some((6, 5)), "5 characters reach the view, 4 don't");
+    assert_eq!(f("abcde\nx", 0), Some((0, 5)));
+    assert_eq!(f("abcde\rabcdef", 1), Some((6, 6)), "from the line after; a lone CR ends a line");
+    assert_eq!(f("a\tb\r\n", 0), Some((0, 3)), "a tab counts as a whole stop");
+    assert_eq!(f("中中x\r\n中中", 0), Some((0, 3)), "past ASCII counts twice");
+    assert_eq!(f("abcd\r\n\r\nabcd\n", 0), None);
+    assert_eq!(f("abcdefg", 7), None, "from the end");
+}
+
 // ---------------------------------------------------------------- zoom, URL, names
 
 #[test]
