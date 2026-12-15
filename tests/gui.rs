@@ -479,11 +479,11 @@ fn replace_swaps_a_selected_match_then_finds_the_next() {
     set_text(dlg_item(dlg, REPLACE_EDIT), "1");
     // The selection isn't a match, so Replace only finds the next one.
     pad.set_sel(4, 4);
-    post(dlg_item(dlg, REPLACE_ONE), BM_CLICK, 0, 0);
+    pad.press(dlg, REPLACE_ONE);
     wait_for("next match selected", || (pad.sel() == (8, 11)).then_some(()));
     assert_eq!(pad.text(), "one two one two");
     // Now it is: it's replaced, and the search for the next one fails.
-    post(dlg_item(dlg, REPLACE_ONE), BM_CLICK, 0, 0);
+    pad.press(dlg, REPLACE_ONE);
     let (h, msg) = pad.message_box();
     assert_eq!(msg, "Cannot find \"one\"");
     assert_eq!(pad.text(), "one two 1 two");
@@ -504,7 +504,7 @@ fn replace_all_is_case_insensitive_and_one_undo_step() {
     let dlg = pad.dialog("Replace");
     assert_eq!(get_text(dlg_item(dlg, FIND_EDIT)), "cat", "seeded from the selection");
     set_text(dlg_item(dlg, REPLACE_EDIT), "bird");
-    post(dlg_item(dlg, REPLACE_ALL), BM_CLICK, 0, 0);
+    pad.press(dlg, REPLACE_ALL);
     wait_for("replace all", || (pad.text() == "bird bird bird dog").then_some(()));
     pad.press(dlg, IDCANCEL);
     wait_for("dialog closed", || pad.find_dialog("Replace").is_none().then_some(()));
