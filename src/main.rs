@@ -362,8 +362,10 @@ unsafe fn refresh_hrange() {
     a.hrange_slow = t.elapsed().as_millis() > 16;
     let si = hscroll_info();
     if scroll_needed() != a.bars { layout(); } // redraws as the bar goes
-    else if si.nPos != pos { InvalidateRect(a.edit, null(), 1); } // the range shrank under the view: it moved
-    else { SetScrollInfo(a.edit, SB_HORZ, &si, 1); } // only the thumb changed
+    else {
+        if si.nPos != pos { InvalidateRect(a.edit, null(), 1); } // the range shrank under the view: the text moved
+        SetScrollInfo(a.edit, SB_HORZ, &si, 1); // the thumb was laid out with redraw off
+    }
 }
 
 fn hscroll_info() -> SCROLLINFO {
@@ -381,7 +383,8 @@ unsafe fn caret_line_fits() -> bool {
     let start = edit_query(EM_LINEINDEX, line, 0) as usize;
     let len = edit_query(EM_LINELENGTH, start, 0) as usize;
     if len == 0 { return true; }
-    // The line's last character: the control gives -1 for the position after the text's end, and for a character not in view.
+    // The line's last character: the control gives -1 for the position after the text's end. One out of view has real coordinates; a line wider than 32767 px wraps in the 16 bits and may look narrow, which only costs a refresh.
+    // shortcut: a deletion that takes the widest line away while the caret's line is still wider than the view is not noticed until that line fits (the range is stale meanwhile, as in Windows 10 Notepad); a skipped refresh never leaves a bar that a fitting line made needless.
     let p = edit_query(EM_POSFROMCHAR, start + len - 1, 0) as u32;
     let si = hscroll_info();
     p != u32::MAX && (p & 0xFFFF) as i16 as i32 + si.nPos <= si.nPage as i32 + 16

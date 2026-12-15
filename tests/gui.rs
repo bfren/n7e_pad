@@ -919,6 +919,30 @@ fn horizontal_bar_follows_deletes_in_a_big_file() {
     pad.close_discarding();
 }
 
+/// With a wide line that is never edited, every Backspace on a short line far away lays the
+/// big text out again (the caret's line fits), and the bar stays: the keys must not queue behind it.
+#[test]
+fn horizontal_bar_stays_while_another_line_is_wide_in_a_big_file() {
+    let d = TempDir::new("hbig2");
+    let mut text = "y".repeat(600);
+    text.push_str("\r\n");
+    text.push_str(&"abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij text\r\n".repeat(100_000));
+    text.push_str(&"z".repeat(100));
+    let pad = Pad::open(&d.file("big2.txt", text.as_bytes()));
+    pad.wait_visible();
+    pad.caret_to_end();
+    settle(&pad, (true, true), "a wide first line and many lines");
+    let widest = hscroll(pad.edit()).0;
+    let started = std::time::Instant::now();
+    for _ in 0..90 { pad.type_text("\x08"); }
+    let typing = started.elapsed();
+    assert!(typing < std::time::Duration::from_secs(15), "90 Backspaces took {typing:?}");
+    std::thread::sleep(std::time::Duration::from_millis(300)); // a refresh put off until typing paused
+    assert_eq!(pad.text().len(), text.len() - 90);
+    assert_eq!(bars_in_view(&pad).1, true, "the first line is still wide");
+    assert_eq!(hscroll(pad.edit()).0, widest, "the range follows the widest line, which wasn't edited");
+    pad.close_discarding();
+}
 #[test]
 fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     let pad = Pad::empty();
@@ -955,6 +979,8 @@ fn scroll_bars_show_only_when_there_is_something_to_scroll() {
             if (300 - n) * char_w > page + 40 {
                 assert_eq!(range, full, "zoom step {zoom}: range changed after {n} deletes (page {page})");
             }
+            // Well within the view: nothing to scroll, so the bar must be gone by now.
+            assert!((300 - n) * char_w + 100 >= page || bars() == (false, false), "zoom step {zoom}: bar still in view with {} characters left (page {page})", 300 - n);
             if bars() == (false, false) {
                 assert_eq!(pos, 0, "zoom step {zoom}: view still scrolled after {n} deletes (range {range}, page {page})");
                 break;
