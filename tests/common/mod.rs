@@ -119,6 +119,7 @@ pub fn submit_file_dialog(dlg: HWND, path: &Path) {
 /// GWL_STYLE of any window (readable across processes).
 pub fn style(h: HWND) -> u32 { unsafe { GetWindowLongPtrW(h, -16) as u32 } }
 pub const WS_HSCROLL: u32 = 0x0010_0000;
+pub const WS_VISIBLE: u32 = 0x1000_0000;
 /// The horizontal scroll bar's (range, page, position) of a window, readable across processes.
 pub fn hscroll(h: HWND) -> (i32, i32, i32) {
     let mut si = [28, 0x17, 0, 0, 0, 0, 0]; // SIF_RANGE | SIF_PAGE | SIF_POS

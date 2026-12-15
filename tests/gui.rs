@@ -939,32 +939,32 @@ fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     pad.type_text("\x08");
     assert_eq!(pad.text(), "x".repeat(10));
     settle(&pad, (false, false), "long line shortened by typing");
-    // Deleting one character at a time (as the newer Notepad does): the range
-    // shrinks with the text, and once nothing needs scrolling the view is back at
-    // the left edge and the bar is gone.
-    // Also zoomed in, where the range is in bigger pixels.
+    // Deleting one character at a time (issue 55): while the line is wider than the
+    // view the range is left alone (a layout for each key made the text flicker);
+    // once it fits, nothing needs scrolling, the view is back at the left edge and
+    // the bar is gone. Also zoomed in, where the range is in bigger pixels.
     for zoom in 0..3 {
         set_text(pad.edit(), &"x".repeat(300));
         pad.caret_to_end();
         let (full, _, _) = hscroll(pad.edit());
-        let (mut last, mut shrank) = (full, false);
+        let char_w = full / 300;
         for n in 1..=300 {
             pad.type_text("\x08");
             let (range, page, pos) = hscroll(pad.edit());
-            assert!(range <= last, "zoom step {zoom}: range grew from {last} to {range} after {n} deletes");
-            shrank |= range + 100 < full;
+            // The control, not a layout of ours, shrinks nothing while the line is wider than the view (give or take a character's width and the margin).
+            if (300 - n) * char_w > page + 40 {
+                assert_eq!(range, full, "zoom step {zoom}: range changed after {n} deletes (page {page})");
+            }
             if bars() == (false, false) {
                 assert_eq!(pos, 0, "zoom step {zoom}: view still scrolled after {n} deletes (range {range}, page {page})");
                 break;
             }
-            last = range;
         }
         // A layout put off until typing paused may be still to come.
         settle(&pad, (false, false), "bar still in view with nothing left");
         let (range, page, pos) = hscroll(pad.edit());
         assert_eq!(pos, 0, "zoom step {zoom}: view still scrolled (range {range}, page {page})");
-        shrank |= range + 100 < full;
-        assert!(shrank, "zoom step {zoom}: range never shrank from {full}");
+        assert!(style(pad.edit()) & WS_VISIBLE != 0, "the control is left hidden after redraw was switched off");
         pad.command(IDM_ZOOMIN);
     }
     pad.command(IDM_ZOOMRESET);
