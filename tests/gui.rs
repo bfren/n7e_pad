@@ -839,21 +839,23 @@ fn tabs_are_four_characters_wide() {
     config_delete(&key);
 }
 
+/// (vertical, horizontal): whether each scroll bar is in view, taking room from the text.
+fn bars_in_view(pad: &Pad) -> (bool, bool) {
+    let (w, mut h) = client_size(pad.hwnd);
+    if let Some(sb) = child_of_class(pad.hwnd, "msctls_statusbar32") { h -= window_size(sb).1; }
+    let (ew, eh) = window_size(pad.edit());
+    let (tw, th) = client_size(pad.edit());
+    // The text fills the area, or a bar inside it takes some; one out of view is just past its edge.
+    assert!((tw == w && ew > w || ew == w && tw < w) && (th == h || eh == h && th < h),
+            "area {w}x{h}, control {ew}x{eh}, text {tw}x{th}");
+    (tw < w, th < h)
+}
+
 #[test]
 fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     let pad = Pad::empty();
     pad.wait_visible();
-    // (vertical, horizontal): whether each bar is in view, taking room from the text.
-    let bars = || {
-        let (w, mut h) = client_size(pad.hwnd);
-        if let Some(sb) = child_of_class(pad.hwnd, "msctls_statusbar32") { h -= window_size(sb).1; }
-        let (ew, eh) = window_size(pad.edit());
-        let (tw, th) = client_size(pad.edit());
-        // The text fills the area, or a bar inside it takes some; one out of view is just past its edge.
-        assert!((tw == w && ew > w || ew == w && tw < w) && (th == h || eh == h && th < h),
-                "area {w}x{h}, control {ew}x{eh}, text {tw}x{th}");
-        (tw < w, th < h)
-    };
+    let bars = || bars_in_view(&pad);
     assert_eq!(bars(), (false, false), "empty");
     set_text(pad.edit(), &"x\r\n".repeat(500));
     assert_eq!(bars(), (true, false), "many lines");
@@ -869,6 +871,56 @@ fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     pad.set_sel(0, -1);
     pad.type_text("\x08");
     assert_eq!(bars(), (false, false), "word wrap, deleted by typing");
+    pad.close_discarding();
+}
+
+/// Word Wrap off: the horizontal bar stays while a line is as wide as the
+/// view, and once none is, the view is back at the left edge and the bar
+/// goes (issue 57; the stock control keeps its widest range for ever).
+#[test]
+fn horizontal_bar_goes_once_no_line_is_too_wide() {
+    let pad = Pad::empty();
+    pad.wait_visible();
+    let bars = || bars_in_view(&pad);
+    // A character's x in the view (negative when scrolled past it).
+    let x = |i: usize| send(pad.edit(), EM_POSFROMCHAR, i, 0) as u16 as i16 as i32;
+    let view = || client_size(pad.edit()).0;
+    let len = || pad.text().encode_utf16().count();
+
+    // Backspace by Backspace: the bar stays until the line fits, then goes, the view at the left edge.
+    pad.type_text(&"x".repeat(300));
+    assert!(bars().1 && x(0) < 0, "a long line, scrolled to its end");
+    let cw = x(299) - x(298);
+    loop {
+        let (n, wide) = (len(), x(len() - 1) - x(0) + cw);
+        pad.type_text("\x08");
+        if !bars().1 {
+            assert!(wide + 2 * cw >= view(), "the bar went with a line {wide} px wide in a {} px view", view());
+            break;
+        }
+        assert!(n > 2, "the bar stayed with the line deleted");
+    }
+    assert!(len() > 10 && x(0) >= 0 && x(len() - 1) + cw <= view(), "at the left edge, the line in view");
+
+    // Another long line keeps it; the bar goes once both are cut back, here as a selection.
+    set_text(pad.edit(), &format!("{}\r\n{}", "a".repeat(300), "b".repeat(300)));
+    pad.caret_to_end();
+    assert!(bars().1);
+    pad.set_sel(310, 602);
+    pad.type_text("\x08");
+    assert!(bars().1, "the first line is still too wide");
+    pad.set_sel(10, 300);
+    pad.type_text("\x08");
+    assert_eq!(pad.text(), format!("{}\r\n{}", "a".repeat(10), "b".repeat(8)));
+    assert!(!bars().1 && x(0) >= 0, "both fit");
+
+    // It comes back with a long line, typed or undone.
+    pad.command(IDM_UNDO);
+    assert!(bars().1, "undo brought the long line back");
+    pad.command(IDM_UNDO);
+    set_text(pad.edit(), "");
+    pad.type_text(&"y".repeat(300));
+    assert!(bars().1, "typed again");
     pad.close_discarding();
 }
 

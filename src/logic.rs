@@ -248,6 +248,24 @@ fn after(t: &[u16], le: usize) -> Option<usize> {
     Some(if c == CR && t.get(le + 1) == Some(&LF) { le + 2 } else { le + 1 })
 }
 
+/// The first line at or after `from` (a line start) that may be `page`
+/// pixels wide or more, as (start, length): a cheap upper bound, so the edit
+/// control need only measure these. No character is taken to be wider than
+/// `ch` pixels, a tab than `tab`, anything past ASCII than `2 * ch`.
+/// shortcut: a fallback font's glyph wider than twice the font's widest is missed; measure every line if that is ever seen.
+pub fn maybe_wide_line(t: &[u16], mut from: usize, page: u64, ch: u64, tab: u64) -> Option<(usize, usize)> {
+    while from < t.len() {
+        let (mut i, mut w) = (from, 0u64);
+        while i < t.len() && t[i] != CR && t[i] != LF {
+            w += if t[i] == 9 { tab } else if t[i] < 0x80 { ch } else { 2 * ch };
+            i += 1;
+        }
+        if w >= page { return Some((from, i - from)); }
+        from = after(t, i)?;
+    }
+    None
+}
+
 pub const ZOOM_MIN: u32 = 10;
 pub const ZOOM_MAX: u32 = 500;
 
