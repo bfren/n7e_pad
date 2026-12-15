@@ -121,6 +121,13 @@ pub struct App {
     caret_block: bool,
     /// The scroll bars `layout()` last kept in view: (vertical, horizontal).
     bars: (bool, bool),
+    /// The text changed since `edit_call` last looked (EN_CHANGE).
+    changed: bool,
+    /// A line last found wider than the view (only a hint), for `fit_hbar`:
+    /// its number, and its start's distance from the end of the text.
+    wide_line: (usize, usize),
+    /// `fit_hbar` laid the text out and the bar stayed: wait for `layout()`.
+    hbar_stuck: bool,
     /// The file's `text::stamp` as last loaded, saved or asked about.
     disk: Option<text::Stamp>,
     /// Watches the file for other programs' changes while n7e pad is in front.
@@ -313,8 +320,78 @@ unsafe fn edit_call(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let a = app();
     a.edit_depth -= 1;
     // After WM_NCDESTROY the control is gone.
-    if a.edit_depth == 0 && h == a.edit && m != WM_NCDESTROY && scroll_needed() != a.bars { layout(); }
+    if a.edit_depth == 0 && h == a.edit && m != WM_NCDESTROY {
+        // WM_SETTEXT lays the text out afresh, range included.
+        if m == WM_SETTEXT { a.hbar_stuck = false; }
+        if core::mem::take(&mut a.changed) && a.bars.1 && !a.hbar_stuck && m != WM_SETTEXT { fit_hbar(); }
+        if scroll_needed() != app().bars { layout(); }
+    }
     r
+}
+
+/// The control widens its horizontal range for a long line but never narrows
+/// it, so the bar would stay once the lines got shorter. After a change with
+/// the bar in view: if no line is as wide as the view any more, scroll to the
+/// left edge and have the control lay the text out again, which narrows the
+/// range and lets `layout()` take the bar away. A line known to be wide
+/// (`wide_line`, else the caret's) usually settles it; otherwise the text is
+/// looked through, and the control measures only the lines that may be wide.
+unsafe fn fit_hbar() {
+    let a = app();
+    let mut si = SCROLLINFO { cbSize: core::mem::size_of::<SCROLLINFO>() as u32, fMask: SIF_PAGE, ..Default::default() };
+    if GetScrollInfo(a.edit, SB_HORZ, &mut si) == 0 { return; }
+    let (page, maxw) = (si.nPage, cell_size().2.max(1) as u32);
+    let total = GetWindowTextLengthW(a.edit).max(0) as usize;
+    let wide = |s: usize, n: usize| line_wider(s, n, s + n == total, page, maxw);
+    let line_of = |c: usize| edit_query(EM_LINEFROMCHAR, c, 0) as usize;
+    let caret = line_of(edit_query(EM_GETCARETINDEX, 0, 0) as usize);
+    // The wide line by its number (kept by edits after it) and by its
+    // distance from the end (kept by edits before it, Enter above it say).
+    let (n, d) = a.wide_line;
+    for i in [n, line_of(total.saturating_sub(d)), caret] {
+        let s = edit_query(EM_LINEINDEX, i, 0);
+        if s >= 0 && wide(s as usize, edit_query(EM_LINELENGTH, s as usize, 0) as usize) {
+            app().wide_line = (i, total - s as usize);
+            return;
+        }
+    }
+    let found = with_text(|t| {
+        let mut from = 0;
+        while let Some((s, n)) = logic::maybe_wide_line(t, from, page as u64, maxw as u64, (logic::TAB_WIDTH as u32 * maxw) as u64) {
+            if wide(s, n) { return Some(s); }
+            from = s + n;
+        }
+        None
+    });
+    match found {
+        Some(s) => app().wide_line = (line_of(s), total - s),
+        None => {
+            edit_query(WM_HSCROLL, SB_LEFT, 0);
+            set_tab_stops(a.edit); // the same stops, but a fresh layout
+            // The control still finds a line too wide where measuring didn't
+            // (a glyph wider than the bound allows): don't try again on every
+            // key, but only once `layout()` has run (resize, another document).
+            app().hbar_stuck = scroll_needed().1;
+        }
+    }
+}
+
+/// Whether the line at `start`, `len` characters long, is at least `page`
+/// pixels wide. EM_POSFROMCHAR's x is 16 bits, so it is measured in pieces.
+unsafe fn line_wider(start: usize, len: usize, last: bool, page: u32, maxw: u32) -> bool {
+    let x = |k: usize| edit_query(EM_POSFROMCHAR, start + k, 0) as u16;
+    // There is no position past the end of the text: the last line is
+    // measured to its last character, which is taken to be the widest there is.
+    let end = if last { len.saturating_sub(1) } else { len };
+    let (mut w, mut k, mut px) = (if last && len > 0 { maxw } else { 0 }, 0, x(0));
+    while k < end && w < page {
+        // 64 characters stay under 64K pixels even at 500% zoom with a big font.
+        let next = (k + 64).min(end);
+        let nx = x(next);
+        w += nx.wrapping_sub(px) as u32;
+        (k, px) = (next, nx);
+    }
+    w >= page
 }
 
 /// Which scroll bars have something to scroll: (vertical, horizontal).
@@ -574,8 +651,8 @@ fn eol_str() -> &'static [u16] {
     match app().eol { EC_ENDOFLINE_LF => &[10], EC_ENDOFLINE_CR => &[13], _ => &[13, 10] }
 }
 
-/// Character cell (width, height) at the current font and zoom.
-fn cell_size() -> (i32, i32) {
+/// Character cell (width, height, widest character) at the current font and zoom.
+fn cell_size() -> (i32, i32, i32) {
     let a = app();
     unsafe {
         let dc = GetDC(a.edit);
@@ -585,7 +662,7 @@ fn cell_size() -> (i32, i32) {
         SelectObject(dc, old);
         ReleaseDC(a.edit, dc);
         let z = zoom_percent() as i32;
-        ((tm.tmAveCharWidth * z / 100).max(2), (tm.tmHeight * z / 100).max(4))
+        ((tm.tmAveCharWidth * z / 100).max(2), (tm.tmHeight * z / 100).max(4), tm.tmMaxCharWidth * z / 100 + 1)
     }
 }
 
@@ -795,6 +872,7 @@ fn layout() {
         // The control can only grey out a scroll bar with nothing to scroll, and
         // stops updating one that is hidden, so such a bar goes past the edge.
         a.bars = scroll_needed();
+        a.hbar_stuck = false;
         let dpi = GetDpiForWindow(a.edit);
         let w = rc.right + if a.bars.0 { 0 } else { GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) };
         let h = (rc.bottom - sb_h).max(0) + if a.bars.1 || a.s.wrap { 0 } else { GetSystemMetricsForDpi(SM_CYHSCROLL, dpi) };
@@ -1744,6 +1822,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             if l != 0 && l == a.edit {
                 match hiword(w) {
                     EN_CHANGE => {
+                        a.changed = true;
                         // A change the history didn't see: what it holds no longer fits the text.
                         if !a.undo_busy { forget_undo(); }
                         let a = app();
@@ -1832,7 +1911,7 @@ fn main() {
             title_dirty: false, last_status: (-1, -1, 0), edit_proc: 0, caret_hook: 0,
             edit_depth: 0, plugins: Vec::new(), plugin_files: Vec::new(), in_plugin: false,
             text_lock: 0, text_ptr: null(), text_len: 0, doc_locks: Vec::new(), plugin_status: String::new(), status_title: false,
-            caret_block: false, bars: (true, true), disk: None, watcher: None, active: false,
+            caret_block: false, bars: (true, true), changed: false, wide_line: (0, 0), hbar_stuck: false, disk: None, watcher: None, active: false,
             minimized: false, recheck: false, loaded_in_plugin: false,
             undo: undo::History::default(), undo_busy: false,
             docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0,
