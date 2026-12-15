@@ -861,6 +861,23 @@ fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     assert_eq!(bars(), (false, true), "one long line");
     set_text(pad.edit(), "");
     assert_eq!(bars(), (false, false), "emptied");
+    // Issue 38: shortening the line by typing must take the bar away again,
+    // though the control keeps the widest extent it has seen.
+    set_text(pad.edit(), &"x".repeat(5000));
+    assert_eq!(bars(), (false, true), "long line again");
+    pad.set_sel(10, -1);
+    pad.type_text("\x08");
+    assert_eq!(pad.text(), "x".repeat(10));
+    assert_eq!(bars(), (false, false), "long line shortened by typing");
+    // With two long lines the bar stays until both are short.
+    set_text(pad.edit(), &format!("{}\r\n{}", "x".repeat(5000), "y".repeat(5000)));
+    pad.set_sel(5002 + 10, -1);
+    pad.type_text("\x08");
+    assert_eq!(bars(), (false, true), "one long line left");
+    pad.set_sel(10, 5002);
+    pad.type_text("\x08");
+    assert_eq!(bars(), (false, false), "both shortened");
+    set_text(pad.edit(), "");
     pad.command(IDM_WRAP);
     assert_eq!(bars(), (false, false), "word wrap, empty");
     set_text(pad.edit(), &"x ".repeat(5000));

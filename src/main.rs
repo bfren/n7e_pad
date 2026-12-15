@@ -308,12 +308,19 @@ fn set_zoom(pct: u32) {
 /// messages the control sends itself meanwhile are not taken for keystrokes.
 unsafe fn edit_call(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let a = app();
+    // The control never narrows its horizontal range when text gets shorter (only
+    // a new layout does), so with that bar in view note the length to see if it did.
+    let len = if a.edit_depth == 0 && h == a.edit && a.bars.1 { edit_query(WM_GETTEXTLENGTH, 0, 0) } else { -1 };
     a.edit_depth += 1;
     let r = CallWindowProcW(a.edit_proc, h, m, w, l);
     let a = app();
     a.edit_depth -= 1;
     // After WM_NCDESTROY the control is gone.
-    if a.edit_depth == 0 && h == a.edit && m != WM_NCDESTROY && scroll_needed() != a.bars { layout(); }
+    if a.edit_depth == 0 && h == a.edit && m != WM_NCDESTROY {
+        // shortcut: this lays the whole text out again (about 40 ms in 22 MB) at every edit that shortens it while the bar shows, not only when the widest line changed; upgrade if that is felt
+        if len >= 0 && edit_query(WM_GETTEXTLENGTH, 0, 0) < len && scroll_needed().1 { set_tab_stops(h); }
+        if scroll_needed() != a.bars { layout(); }
+    }
     r
 }
 
