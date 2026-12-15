@@ -2343,9 +2343,15 @@ fn alt_arrows_move_lines() {
     alt_arrow(&pad, true);
     assert_eq!(pad.text(), "three\r\none\r\ntwo");
     assert_eq!((pad.sel(), pad.caret()), ((9, 15), 9));
-    // Ctrl or Shift held, or the keypad's arrows (not extended): nothing.
+    // The keypad's arrows (not extended) are left alone. (Shift or Ctrl held can't be
+    // tested: a sent key carries no modifier state.)
     send(pad.edit(), 0x0104, 0x26, (1 << 29) | 1);
     assert_eq!(pad.text(), "three\r\none\r\ntwo");
+    // One Undo puts both lines back. The host selects what it put back, the
+    // three lines the move replaced, as for any plugin edit (h_replace).
+    pad.command(16);
+    assert_eq!(pad.text(), "one\r\ntwo\r\nthree");
+    assert_eq!(pad.sel(), (0, 15));
     pad.close_discarding();
 
     // Without the plugin the keys do nothing.
