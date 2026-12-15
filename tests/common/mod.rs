@@ -504,7 +504,10 @@ impl Pad {
         unsafe {
             let m = GetSubMenu(GetMenu(self.hwnd), pos);
             send(self.hwnd, 0x0117 /* WM_INITMENUPOPUP */, m as usize, pos as isize);
-            items_of(m)
+            // Each document's item ends in its close mark, which is checked and left out.
+            items_of(m).into_iter()
+                .map(|(t, c)| (t.strip_suffix("\t\u{d7}").unwrap_or_else(|| panic!("no \u{d7} in {t:?}")).to_string(), c))
+                .collect()
         }
     }
 

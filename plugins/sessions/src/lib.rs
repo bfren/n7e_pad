@@ -41,15 +41,33 @@ type H = isize;
 #[link(name = "user32")]
 extern "system" {
     fn AppendMenuW(m: H, flags: u32, id: usize, s: *const u16) -> i32;
+    fn CallNextHookEx(hook: H, code: i32, w: usize, l: isize) -> isize;
     fn DeleteMenu(m: H, pos: u32, flags: u32) -> i32;
+    fn EndMenu() -> i32;
     fn GetMenuItemCount(m: H) -> i32;
+    fn GetMenuItemRect(w: H, m: H, item: u32, r: *mut [i32; 4]) -> i32;
     fn GetParent(h: H) -> H;
+    fn MenuItemFromPoint(w: H, m: H, pt: Point) -> i32;
     fn MessageBoxW(owner: H, text: *const u16, caption: *const u16, flags: u32) -> i32;
+    fn PostMessageW(w: H, m: u32, wp: usize, lp: isize) -> i32;
+    fn SetWindowsHookExW(id: i32, f: unsafe extern "system" fn(i32, usize, isize) -> isize, hmod: H, thread: u32) -> H;
 }
 #[link(name = "kernel32")]
 extern "system" {
+    fn GetCurrentThreadId() -> u32;
     fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Point { x: i32, y: i32 }
+/// The start of a `MSG`, as far as `pt`.
+#[repr(C)]
+struct Msg { hwnd: H, message: u32, wparam: usize, lparam: isize, time: u32, pt: Point }
+const WH_MSGFILTER: i32 = -1;
+const MSGF_MENU: i32 = 2;
+const WM_COMMAND: u32 = 0x0111;
+const WM_LBUTTONUP: u32 = 0x0202;
+const WM_MBUTTONUP: u32 = 0x0208;
 const MF_STRING: u32 = 0;
 const MF_CHECKED: u32 = 8;
 const MF_BYPOSITION: u32 = 0x400;
@@ -82,12 +100,17 @@ struct State {
     /// needn't save the session again (nor save text the user then chose not
     /// to keep, if that save failed).
     closing_seen: bool,
+    /// The Sessions menu and the main window, for `menu_filter`, set up the
+    /// first time the menu opens.
+    menu: H,
+    main: H,
+    hook: H,
 }
 
-// Everything runs on the UI thread, inside the host's callbacks.
+// Everything runs on the UI thread, inside the host's callbacks or `menu_filter`.
 static mut STATE: State = State {
     host: null(), first: 0, added: false, lock: None, owner: false, held: Vec::new(),
-    status_ours: false, closing_seen: false,
+    status_ours: false, closing_seen: false, menu: 0, main: 0, hook: 0,
 };
 
 /// A session record held back (see `State::held`): what `save` writes for it.
@@ -168,10 +191,18 @@ extern "C" fn on_command(id: u32) {
     if (id as usize) < DOC_IDS { (h.switch_doc)(h.ctx, id as usize); }
 }
 
-/// The Sessions menu is opening: list the documents, the one shown checked.
+/// The Sessions menu is opening: list the documents, the one shown checked,
+/// each with a × at its right that closes it (`menu_filter`).
 extern "C" fn on_menu(menu: *mut c_void) {
     let h = host();
     let m = menu as H;
+    let s = st();
+    if s.hook == 0 {
+        // A thread hook on the menu's modal loop; it costs nothing outside it.
+        s.menu = m;
+        s.main = main_window();
+        s.hook = unsafe { SetWindowsHookExW(WH_MSGFILTER, menu_filter, 0, GetCurrentThreadId()) };
+    }
     let n = (h.doc_count)(h.ctx);
     let cur = (h.doc_current)(h.ctx);
     // shortcut: lists the first 256 documents (the ids the menu has), enough
@@ -183,11 +214,42 @@ extern "C" fn on_menu(menu: *mut c_void) {
     let first = st().first as usize;
     while unsafe { GetMenuItemCount(m) > 0 && DeleteMenu(m, 0, MF_BYPOSITION) != 0 } {}
     for (i, mut l) in labels(&docs).into_iter().enumerate() {
-        l.push(0);
+        // In the accelerator column, so the menu right-aligns it.
+        l.extend([b'\t' as u16, 0xD7, 0]);
         let flags = MF_STRING | if i == cur { MF_CHECKED } else { 0 };
         unsafe { AppendMenuW(m, flags, first + i, l.as_ptr()) };
     }
 }
+
+/// Clicks inside the open Sessions menu: the left button on an item's ×, or
+/// the middle button anywhere on it, closes that document as File > Close
+/// does, asking first if it has unsaved changes. The menu is ended and both
+/// commands posted, so they run once it has gone: show the document, then close it.
+unsafe extern "system" fn menu_filter(code: i32, w: usize, l: isize) -> isize {
+    let s = st();
+    if code == MSGF_MENU && l != 0 {
+        let msg = &*(l as *const Msg);
+        if msg.message == WM_LBUTTONUP || msg.message == WM_MBUTTONUP {
+            // -1 when the point isn't on this menu, or it isn't open.
+            let i = MenuItemFromPoint(0, s.menu, msg.pt);
+            let mut r = [0; 4];
+            if i >= 0 && (i as usize) < DOC_IDS && (msg.message == WM_MBUTTONUP
+                || GetMenuItemRect(0, s.menu, i as u32, &mut r) != 0 && on_close_mark(msg.pt.x, r[2], r[3] - r[1]))
+            {
+                EndMenu();
+                PostMessageW(s.main, WM_COMMAND, s.first as usize + i as usize, 0);
+                PostMessageW(s.main, WM_COMMAND, CMD_CLOSE as usize, 0);
+                return 1;
+            }
+        }
+    }
+    CallNextHookEx(0, code, w, l)
+}
+
+/// A click at `x` on a menu item whose right edge is `right` and which is
+/// `height` tall lands on its ×: the right-aligned accelerator text and the
+/// gutter after it, two item heights wide, so it scales with the DPI.
+fn on_close_mark(x: i32, right: i32, height: i32) -> bool { x >= right - 2 * height && x < right }
 
 // ---------------------------------------------------------------- closing
 
@@ -512,6 +574,15 @@ mod tests {
         let paths: Vec<Vec<u16>> = docs.iter().map(|d| w(d.0)).collect();
         let docs: Vec<(&[u16], bool)> = paths.iter().zip(docs).map(|(p, d)| (&p[..], d.1)).collect();
         labels(&docs).iter().map(|l| String::from_utf16(l).unwrap()).collect()
+    }
+
+    #[test]
+    fn close_mark_is_the_right_end_of_the_item() {
+        // An item from 100 to 300, 22 tall: the × zone is 256..300.
+        assert!(!on_close_mark(255, 300, 22));
+        assert!(on_close_mark(256, 300, 22));
+        assert!(on_close_mark(299, 300, 22));
+        assert!(!on_close_mark(300, 300, 22));
     }
 
     #[test]

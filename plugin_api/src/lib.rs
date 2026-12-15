@@ -263,6 +263,10 @@ pub const ENCODING_UTF8: u32 = 5;
 /// shown (Ctrl+Tab).
 pub const CMD_LAST_DOC: u32 = 1004;
 
+/// A host command a plugin may post to the main window as a `WM_COMMAND`:
+/// File > Close, which asks to save the shown document if it has unsaved changes.
+pub const CMD_CLOSE: u32 = 1003;
+
 /// What a plugin offers the host.
 #[repr(C)]
 pub struct PluginApi {
