@@ -172,7 +172,6 @@ pub const EM_CANREDO: u32 = 0x0455;
 pub const EM_POSFROMCHAR: u32 = 0x00D6;
 pub const EM_GETCARETINDEX: u32 = 0x1512;
 pub const BM_GETCHECK: u32 = 0x00F0;
-pub const BM_CLICK: u32 = 0x00F5;
 pub const EM_LINESCROLL: u32 = 0x00B6;
 pub const EM_GETFIRSTVISIBLELINE: u32 = 0x00CE;
 pub const DM_GETDEFID: u32 = 0x0400;
@@ -461,6 +460,8 @@ impl Pad {
         (h, get_text(dlg_item(h, 0xFFFF)))
     }
 
+    /// Click button `id` of `dlg`: the WM_COMMAND (BN_CLICKED) the button sends.
+    /// Not BM_CLICK, which is lost while the dialog isn't the active window (#60).
     pub fn press(&self, dlg: HWND, id: i32) { post(dlg, WM_COMMAND, id as usize, 0); }
 
     pub fn has_message_box(&self) -> bool { self.find_dialog("n7e_pad").is_some() }
