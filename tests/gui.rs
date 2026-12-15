@@ -919,6 +919,30 @@ fn horizontal_bar_follows_deletes_in_a_big_file() {
     pad.close_discarding();
 }
 
+/// With a wide line that is never edited, every Backspace on a short line far away lays the
+/// big text out again (the caret's line fits), and the bar stays: the keys must not queue behind it.
+#[test]
+fn horizontal_bar_stays_while_another_line_is_wide_in_a_big_file() {
+    let d = TempDir::new("hbig2");
+    let mut text = "y".repeat(600);
+    text.push_str("\r\n");
+    text.push_str(&"abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij text\r\n".repeat(100_000));
+    text.push_str(&"z".repeat(100));
+    let pad = Pad::open(&d.file("big2.txt", text.as_bytes()));
+    pad.wait_visible();
+    pad.caret_to_end();
+    settle(&pad, (true, true), "a wide first line and many lines");
+    let widest = hscroll(pad.edit()).0;
+    let started = std::time::Instant::now();
+    for _ in 0..90 { pad.type_text("\x08"); }
+    let typing = started.elapsed();
+    assert!(typing < std::time::Duration::from_secs(15), "90 Backspaces took {typing:?}");
+    std::thread::sleep(std::time::Duration::from_millis(300)); // a refresh put off until typing paused
+    assert_eq!(pad.text().len(), text.len() - 90);
+    assert_eq!(bars_in_view(&pad).1, true, "the first line is still wide");
+    assert_eq!(hscroll(pad.edit()).0, widest, "the range follows the widest line, which wasn't edited");
+    pad.close_discarding();
+}
 #[test]
 fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     let pad = Pad::empty();
@@ -939,32 +963,34 @@ fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     pad.type_text("\x08");
     assert_eq!(pad.text(), "x".repeat(10));
     settle(&pad, (false, false), "long line shortened by typing");
-    // Deleting one character at a time (as the newer Notepad does): the range
-    // shrinks with the text, and once nothing needs scrolling the view is back at
-    // the left edge and the bar is gone.
-    // Also zoomed in, where the range is in bigger pixels.
+    // Deleting one character at a time (issue 55): while the line is wider than the
+    // view the range is left alone (a layout for each key made the text flicker);
+    // once it fits, nothing needs scrolling, the view is back at the left edge and
+    // the bar is gone. Also zoomed in, where the range is in bigger pixels.
     for zoom in 0..3 {
         set_text(pad.edit(), &"x".repeat(300));
         pad.caret_to_end();
         let (full, _, _) = hscroll(pad.edit());
-        let (mut last, mut shrank) = (full, false);
+        let char_w = full / 300;
         for n in 1..=300 {
             pad.type_text("\x08");
             let (range, page, pos) = hscroll(pad.edit());
-            assert!(range <= last, "zoom step {zoom}: range grew from {last} to {range} after {n} deletes");
-            shrank |= range + 100 < full;
+            // The control, not a layout of ours, shrinks nothing while the line is wider than the view (give or take a character's width and the margin).
+            if (300 - n) * char_w > page + 40 {
+                assert_eq!(range, full, "zoom step {zoom}: range changed after {n} deletes (page {page})");
+            }
+            // Well within the view: nothing to scroll, so the bar must be gone by now.
+            assert!((300 - n) * char_w + 100 >= page || bars() == (false, false), "zoom step {zoom}: bar still in view with {} characters left (page {page})", 300 - n);
             if bars() == (false, false) {
                 assert_eq!(pos, 0, "zoom step {zoom}: view still scrolled after {n} deletes (range {range}, page {page})");
                 break;
             }
-            last = range;
         }
         // A layout put off until typing paused may be still to come.
         settle(&pad, (false, false), "bar still in view with nothing left");
         let (range, page, pos) = hscroll(pad.edit());
         assert_eq!(pos, 0, "zoom step {zoom}: view still scrolled (range {range}, page {page})");
-        shrank |= range + 100 < full;
-        assert!(shrank, "zoom step {zoom}: range never shrank from {full}");
+        assert!(style(pad.edit()) & WS_VISIBLE != 0, "the control is left hidden after redraw was switched off");
         pad.command(IDM_ZOOMIN);
     }
     pad.command(IDM_ZOOMRESET);
