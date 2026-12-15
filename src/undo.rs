@@ -52,7 +52,7 @@ impl Edit {
 }
 
 /// One undo step: its edits in the order they were made, and the selection
-/// (start, end) before the first and after the last.
+/// (anchor, caret) before the first and after the last.
 #[derive(Debug)]
 pub struct Step {
     pub edits: Vec<Edit>,

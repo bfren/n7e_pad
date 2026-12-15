@@ -139,6 +139,10 @@ pub struct App {
     /// change being recorded, an undo or redo, Word Wrap's copy), so a change
     /// notification is expected.
     undo_busy: bool,
+    /// The selection (anchor, caret) to give back when the next change
+    /// recorded is undone, if not the one the change replaced: a plugin's
+    /// edit (`h_replace`) selects its range first.
+    sel_before: Option<(usize, usize)>,
     /// Every open document, in the order opened. The current one's state is
     /// in the fields above (`edit`, `path`, ...); `docs[cur]` is an empty slot.
     docs: Vec<Doc>,
@@ -484,7 +488,8 @@ unsafe fn recorded(h: HWND, m: u32, w: WPARAM, l: LPARAM, kind: undo::Kind) -> L
         Ok(None) => {}
         Ok(Some(edit)) => {
             let after = get_sel();
-            app().undo.record(edit, kind, (s, e), after);
+            let before = app().sel_before.take().unwrap_or((s, e));
+            app().undo.record(edit, kind, before, after);
             // The control keeps a copy of what it deleted for its own undo; drop it.
             edit_query(EM_EMPTYUNDOBUFFER, 0, 0);
         }
@@ -1834,7 +1839,7 @@ fn main() {
             text_lock: 0, text_ptr: null(), text_len: 0, doc_locks: Vec::new(), plugin_status: String::new(), status_title: false,
             caret_block: false, bars: (true, true), disk: None, watcher: None, active: false,
             minimized: false, recheck: false, loaded_in_plugin: false,
-            undo: undo::History::default(), undo_busy: false,
+            undo: undo::History::default(), undo_busy: false, sel_before: None,
             docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0,
         });
         let a = app();

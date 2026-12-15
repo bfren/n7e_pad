@@ -186,6 +186,20 @@ fn the_saved_state_is_remembered() {
     assert!(!p.h.at_saved());
 }
 
+/// A step gives back the selection from before its first change, as given,
+/// backward too: for a plugin's edit that is the user's selection, not the
+/// range it replaced (#65); later changes in its group don't replace it.
+#[test]
+fn a_step_keeps_the_selection_before_its_first_change() {
+    let mut h = History::default();
+    h.begin_group();
+    h.record(Edit { pos: 0, removed: w("ab"), inserted: w("ba") }, Kind::Other, (4, 1), (2, 2));
+    h.record(Edit { pos: 5, removed: vec![], inserted: w("x") }, Kind::Typing, (5, 5), (6, 6));
+    h.end_group();
+    let i = h.undo().unwrap();
+    assert_eq!((h.step(i).sel_before, h.step(i).sel_after), ((4, 1), (6, 6)));
+}
+
 #[test]
 fn groups_make_one_step() {
     let mut p = Pad::new("one\r\ntwo");

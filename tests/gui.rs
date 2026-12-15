@@ -1425,6 +1425,23 @@ fn vim_undo_reverts_whole_commands() {
     }
 }
 
+/// `u` puts the caret back where it was before the command, as Vim does:
+/// after `dd` on the caret's column, not at the start of the deleted line (#65).
+#[test]
+fn vim_undo_puts_the_caret_back() {
+    let vim = Install::with_vim("vimundocaret");
+    let d = TempDir::new("vimundocaretfiles");
+    let p = d.file("c.txt", b"x\r\none two\r\nthree\r\n");
+    let pad = vim.launch(&format!("\"{}\"", p.display()), None);
+    pad.wait_visible();
+    pad.type_text("jwdd");
+    assert_eq!(pad.text(), "x\r\nthree\r\n");
+    pad.type_text("u");
+    assert_eq!(pad.text(), "x\r\none two\r\nthree\r\n");
+    assert_eq!(pad.caret(), 7, "on `two`, where `dd` was typed");
+    pad.close_discarding();
+}
+
 /// `u` goes back several changes, `Ctrl+R` forward again, and a count
 /// repeats either.
 #[test]
@@ -2347,11 +2364,11 @@ fn alt_arrows_move_lines() {
     // tested: a sent key carries no modifier state.)
     send(pad.edit(), 0x0104, 0x26, (1 << 29) | 1);
     assert_eq!(pad.text(), "three\r\none\r\ntwo");
-    // One Undo puts both lines back. The host selects what it put back, the
-    // three lines the move replaced, as for any plugin edit (h_replace).
+    // One Undo puts both lines back, and the selection as it was, backward
+    // (#65: it used to select the three lines the move replaced, 0..15).
     pad.command(16);
     assert_eq!(pad.text(), "one\r\ntwo\r\nthree");
-    assert_eq!(pad.sel(), (0, 15));
+    assert_eq!((pad.sel(), pad.caret()), ((2, 8), 2));
     pad.close_discarding();
 
     // Without the plugin the keys do nothing.
