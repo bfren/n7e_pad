@@ -52,7 +52,8 @@ impl Edit {
 }
 
 /// One undo step: its edits in the order they were made, and the selection
-/// (anchor, caret) before the first and after the last.
+/// before the first and after the last, as given to `EM_SETSEL`: (anchor,
+/// caret) for a plugin's edit (`h_replace`), (start, end) for the rest.
 #[derive(Debug)]
 pub struct Step {
     pub edits: Vec<Edit>,

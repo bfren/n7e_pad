@@ -1426,7 +1426,7 @@ fn vim_undo_reverts_whole_commands() {
 }
 
 /// `u` puts the caret back where it was before the command, as Vim does:
-/// after `dd` on the caret's column, not at the start of the deleted line (#65).
+/// after `dd` or `J` on the caret's column, not where the command's edit began (#65).
 #[test]
 fn vim_undo_puts_the_caret_back() {
     let vim = Install::with_vim("vimundocaret");
@@ -1439,6 +1439,12 @@ fn vim_undo_puts_the_caret_back() {
     pad.type_text("u");
     assert_eq!(pad.text(), "x\r\none two\r\nthree\r\n");
     assert_eq!(pad.caret(), 7, "on `two`, where `dd` was typed");
+    // `J` replaces the line break, after the caret: `u` still comes back to the caret.
+    pad.type_text("J");
+    assert_eq!(pad.text(), "x\r\none two three\r\n");
+    pad.type_text("u");
+    assert_eq!(pad.text(), "x\r\none two\r\nthree\r\n");
+    assert_eq!(pad.caret(), 7, "where `J` was typed, not at the joined line break");
     pad.close_discarding();
 }
 
