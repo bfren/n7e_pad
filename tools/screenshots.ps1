@@ -9,7 +9,7 @@ The pair gives every pixel's alpha, so the PNGs keep the real Windows 10 window
 shadow on a transparent background and look right on light and dark pages.
 
 The app runs with HOME pointed at a temporary folder, so neither the real
-preferences (~\.n7e_pad\config) nor the real session (files.dll) are
+preferences (~\.n7e_pad\config) nor the real session (sessions.dll) are
 touched. It is driven with window messages, except for one mouse click that
 opens the Edit menu (the pointer is put back afterwards), so leave the mouse
 alone for the few seconds it takes.
@@ -324,7 +324,7 @@ $line7 = $text.IndexOf("`n`nMeeting") + 1
 
 # Window sizes are in 96-DPI pixels, for the frame without its shadow. All the
 # images get the same shadow margins, so the two small ones line up in the README.
-# Optional keys: Plugins (names of DLLs without .dll, e.g. @('files', 'lines')),
+# Optional keys: Plugins (names of DLLs without .dll, e.g. @('sessions', 'lines')),
 # Caret ($true to catch the caret while it is drawn).
 $shots = @(
     @{ Name = 'main'; Width = 800; Height = 460; Caret = $true; Setup = {

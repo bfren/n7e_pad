@@ -264,7 +264,7 @@ pub fn merge(old: &str, list: &[Change]) -> String {
 /// The config file's full path, NUL-terminated: `N7E_PAD_CONFIG` if set (the
 /// tests give every instance a file of its own with it, so they never touch
 /// the user's), else `.n7e_pad\config` in `%HOME%`, or `%USERPROFILE%` if
-/// HOME isn't set, as for files.dll's session and Vim keys' vimrc. Worked out
+/// HOME isn't set, as for sessions.dll's session and Vim keys' vimrc. Worked out
 /// once, at `load`, so a relative path means the same file at `save`, after
 /// the Open and Save As dialogs have changed the current folder.
 fn path() -> Option<&'static [u16]> {

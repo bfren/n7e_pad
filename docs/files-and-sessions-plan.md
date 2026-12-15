@@ -3,6 +3,8 @@
 > **Status: approved on 2026-12-10. Both parts are built**: Part 1 (several documents, the plugin API for them and for menus, `files.dll`, Ctrl+Tab and File > Close) and Part 2 (sessions in `files.dll`); see CLAUDE.md §4. Where Part 2 departs from the text below: `open_doc` takes an `OpenDoc` struct that also carries the selection and top line, and the Sessions submenu is the Files menu's second item.
 >
 > **Superseded the same day (2026-12-10):** the user found named sessions too complex. There is now **one session**, saved when the window closes and restored when n7e pad starts, and the Files menu just lists the open documents (no Sessions submenu, Save Session As, Close Session or Last Document item). See CLAUDE.md §4 "The session". Part 2 below is kept as the record of what was first built.
+>
+> **Renamed (2026-12-14, issue 43):** the plugin and its menu are now `sessions.dll` and "Sessions" (crate `n7e_sessions`, `plugins/sessions`). This plan keeps the old names (`files.dll`, the Files menu) as written.
 
 ## Context
 

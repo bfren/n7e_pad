@@ -1565,24 +1565,36 @@ fn vim_reads_the_vimrc() {
     pad.close_discarding();
 }
 
-// ---------------------------------------------------------------- several documents (files.dll)
+// ---------------------------------------------------------------- several documents (sessions.dll)
 
-fn files_install(tag: &str, more: &[&str]) -> Install {
-    let mut dlls = vec![("files.dll".to_string(), std::fs::read(plugin_dll("files")).unwrap())];
+fn sessions_install(tag: &str, more: &[&str]) -> Install {
+    let mut dlls = vec![("sessions.dll".to_string(), std::fs::read(plugin_dll("sessions")).unwrap())];
     for m in more { dlls.push((format!("{m}.dll"), std::fs::read(plugin_dll(m)).unwrap())); }
     let refs: Vec<(&str, Vec<u8>)> = dlls.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
     Install::new(tag, &refs)
 }
 
+/// The plugin is `sessions.dll`: its menu is "Sessions" (Alt+S, free among the
+/// other menus' accelerators), and About lists it by that name.
+#[test]
+fn the_sessions_plugin_has_its_own_name() {
+    let inst = sessions_install("sessname", &[]);
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    assert_eq!(pad.menu_title(SESSIONS_MENU), "&Sessions");
+    assert_eq!(about_plugins(&pad), "Plugins:\n    Sessions (sessions.dll)");
+    pad.close_discarding();
+}
+
 /// Open adds a document beside the others; each keeps its text, unsaved
-/// change, selection and undo history while another is shown. The Files menu
+/// change, selection and undo history while another is shown. The Sessions menu
 /// lists them, and opening one already open shows it.
 #[test]
 fn open_adds_documents_that_keep_their_state() {
     let d = TempDir::new("docs");
     let a = d.file("a.txt", b"alpha");
     let b = d.file("b.txt", b"beta");
-    let inst = files_install("docs", &[]);
+    let inst = sessions_install("docs", &[]);
     let pad = inst.launch(&format!("\"{}\"", a.display()), None);
     pad.wait_visible();
     pad.set_sel(5, 5);
@@ -1591,8 +1603,8 @@ fn open_adds_documents_that_keep_their_state() {
     pad.open_file(&b);
     assert_eq!(pad.text(), "beta");
     assert!(!pad.modified());
-    assert_eq!(pad.menu_items(FILES_MENU), [("&1 a.txt *".to_string(), false), ("&2 b.txt".to_string(), true)]);
-    pad.command(FILES_FIRST);
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [("&1 a.txt *".to_string(), false), ("&2 b.txt".to_string(), true)]);
+    pad.command(SESSIONS_FIRST);
     assert_eq!(pad.text(), "alpha!");
     assert_eq!(pad.title(), "*a.txt - n7e_pad");
     assert_eq!(pad.sel(), (1, 3));
@@ -1604,7 +1616,7 @@ fn open_adds_documents_that_keep_their_state() {
     // Already open: shown, not opened twice.
     pad.open_file(&a);
     assert_eq!(pad.text(), "alpha");
-    assert_eq!(pad.menu_items(FILES_MENU).len(), 2);
+    assert_eq!(pad.menu_items(SESSIONS_MENU).len(), 2);
     pad.close_discarding();
 }
 
@@ -1614,7 +1626,7 @@ fn open_adds_documents_that_keep_their_state() {
 fn close_shows_the_last_document() {
     let d = TempDir::new("close");
     let (a, b, c) = (d.file("a.txt", b"a"), d.file("b.txt", b"b"), d.file("c.txt", b"c"));
-    let inst = files_install("close", &[]);
+    let inst = sessions_install("close", &[]);
     let pad = inst.launch(&format!("\"{}\"", a.display()), None);
     pad.wait_visible();
     pad.open_file(&b);
@@ -1637,12 +1649,12 @@ fn close_shows_the_last_document() {
     pad.command(IDM_CLOSE);
     assert_eq!(pad.text(), "");
     assert_eq!(pad.title(), "Untitled - n7e_pad");
-    assert_eq!(pad.menu_items(FILES_MENU), [("&1 Untitled".to_string(), true)]);
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [("&1 Untitled".to_string(), true)]);
     assert_eq!(std::fs::read(&a).unwrap(), b"a", "not saved");
     pad.close_discarding();
 }
 
-/// Without files.dll (which keeps them in its session instead), closing the
+/// Without sessions.dll (which keeps them in its session instead), closing the
 /// window asks about each document with unsaved changes, showing it first;
 /// Cancel keeps the window.
 #[test]
@@ -1674,7 +1686,7 @@ fn closing_the_window_asks_about_each_changed_document() {
 fn background_documents_catch_up_when_shown() {
     let d = TempDir::new("catchup");
     let (a, b) = (d.file("a.txt", b"a"), d.file("b.txt", b"b"));
-    let inst = files_install("catchup", &[]);
+    let inst = sessions_install("catchup", &[]);
     let pad = inst.launch(&format!("\"{}\"", a.display()), None);
     pad.wait_visible();
     pad.open_file(&b);
@@ -1699,7 +1711,7 @@ fn plugins_follow_the_document_shown() {
     let side = |pad: &Pad| { let e = pad.edit(); window_size(e).0 - client_size(e).0 };
     let d = TempDir::new("follow");
     let (a, b) = (d.file("a.txt", b"one"), d.file("b.txt", b"two"));
-    let inst = files_install("follow", &["lines", "vim"]);
+    let inst = sessions_install("follow", &["lines", "vim"]);
     std::fs::write(inst.dir.0.join("_vimrc"), "set number\n").unwrap();
     let pad = inst.launch(&format!("\"{}\"", a.display()), None);
     pad.wait_visible();
@@ -1719,7 +1731,7 @@ fn plugins_follow_the_document_shown() {
     pad.close_discarding();
 }
 
-// ---------------------------------------------------------------- the session (files.dll)
+// ---------------------------------------------------------------- the session (sessions.dll)
 
 /// The session file for an install: the tests set HOME to the exe's folder.
 fn session_file(inst: &Install) -> PathBuf { inst.dir.0.join(".n7e_pad").join("session.n7es") }
@@ -1741,7 +1753,7 @@ fn status_of(pad: &Pad) -> HWND { child_of_class(pad.hwnd, "msctls_statusbar32")
 fn the_session_comes_back_at_startup() {
     let d = TempDir::new("sess");
     let (a, b) = (d.file("a.txt", b"alpha"), d.file("b.txt", b"beta"));
-    let inst = files_install("sess", &[]);
+    let inst = sessions_install("sess", &[]);
     let mut pad = inst.launch(&format!("\"{}\"", a.display()), None);
     pad.wait_visible();
     pad.caret_to_end();
@@ -1762,17 +1774,17 @@ fn the_session_comes_back_at_startup() {
 
     let pad = inst.launch("", None);
     pad.wait_visible();
-    assert_eq!(pad.menu_items(FILES_MENU), [
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [
         ("&1 a.txt *".to_string(), false), ("&2 Untitled *".to_string(), false), ("&3 b.txt *".to_string(), true),
     ]);
     assert_eq!(pad.text(), "bxa");
     assert_eq!(pad.sel(), (2, 2));
     assert_eq!(pad.title(), "*b.txt - n7e_pad");
-    pad.command(FILES_FIRST);
+    pad.command(SESSIONS_FIRST);
     assert_eq!(pad.text(), "alpha!");
     assert!(pad.modified());
     assert_eq!((pad.sel(), pad.caret()), ((1, 4), 1), "the selection, caret at its start");
-    pad.command(FILES_FIRST + 1);
+    pad.command(SESSIONS_FIRST + 1);
     assert_eq!(pad.text(), "draft \u{1F600}");
     // Undo can't go back past the restored text.
     assert!(!pad.can_undo());
@@ -1795,7 +1807,7 @@ fn the_session_comes_back_at_startup() {
     assert_eq!(pad.wait_exit(), 0);
     let pad = inst.launch("", None);
     pad.wait_visible();
-    assert_eq!(pad.menu_items(FILES_MENU), [("&1 Untitled".to_string(), true)]);
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [("&1 Untitled".to_string(), true)]);
     assert_eq!(pad.title(), "Untitled - n7e_pad");
     pad.close_discarding();
 }
@@ -1811,7 +1823,7 @@ fn the_session_notices_changed_missing_and_unreadable_files() {
     let d = TempDir::new("sesschg");
     let (a, b, c) = (d.file("a.txt", b"a"), d.file("b.txt", b"b"), d.file("c.txt", b"c"));
     let cmd = d.file("d.txt", b"d");
-    let inst = files_install("sesschg", &[]);
+    let inst = sessions_install("sesschg", &[]);
     let mut pad = inst.launch(&format!("\"{}\"", b.display()), None);
     pad.wait_visible();
     pad.open_file(&c);
@@ -1828,11 +1840,11 @@ fn the_session_notices_changed_missing_and_unreadable_files() {
 
     let pad = inst.launch(&format!("\"{}\"", cmd.display()), None);
     pad.wait_visible();
-    assert_eq!(pad.menu_items(FILES_MENU), [("&1 a.txt *".to_string(), false), ("&2 d.txt".to_string(), true)]);
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [("&1 a.txt *".to_string(), false), ("&2 d.txt".to_string(), true)]);
     // SB_GETTEXTLENGTHW: low word is the length of part 0.
     assert_eq!(send(status_of(&pad), 0x40C, 0, 0) & 0xFFFF,
                " Not found, so not opened: b.txt; Couldn't be read, kept in the session: c.txt".len());
-    pad.command(FILES_FIRST);
+    pad.command(SESSIONS_FIRST);
     pad.activate();
     let (h, msg) = pad.message_box();
     assert!(msg.contains("a.txt") && msg.contains("changed by another program") && msg.contains("lose your changes"), "{msg}");
@@ -1857,7 +1869,7 @@ fn the_session_notices_changed_missing_and_unreadable_files() {
     drop(lock);
     let pad = inst.launch("", None);
     pad.wait_visible();
-    assert_eq!(pad.menu_items(FILES_MENU), [
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [
         ("&1 a.txt *".to_string(), true), ("&2 d.txt".to_string(), false), ("&3 c.txt".to_string(), false),
     ]);
     assert!(send(status_of(&pad), 0x40C, 0, 0) & 0xFFFF <= 1, "nothing to report");
@@ -1865,7 +1877,7 @@ fn the_session_notices_changed_missing_and_unreadable_files() {
 }
 
 /// A session file with records (path, text, current), each modified if it
-/// has text and stamped with its file's stamp (if it has a file), as files.dll's
+/// has text and stamped with its file's stamp (if it has a file), as sessions.dll's
 /// `session.rs` lays them out.
 fn session_bytes(recs: &[(&str, Option<&str>, bool)]) -> Vec<u8> {
     let mut b = b"N7ES".to_vec();
@@ -1895,16 +1907,16 @@ fn session_bytes(recs: &[(&str, Option<&str>, bool)]) -> Vec<u8> {
 fn the_session_keeps_two_texts_for_one_path() {
     let d = TempDir::new("sessdup");
     let a = d.file("a.txt", b"disk");
-    let inst = files_install("sessdup", &[]);
+    let inst = sessions_install("sessdup", &[]);
     let file = session_file(&inst);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let p = a.display().to_string();
     std::fs::write(&file, session_bytes(&[(&p, Some("one"), true), (&p, Some("two"), false)])).unwrap();
     let mut pad = inst.launch("", None);
     pad.wait_visible();
-    assert_eq!(pad.menu_items(FILES_MENU).len(), 2, "two documents");
+    assert_eq!(pad.menu_items(SESSIONS_MENU).len(), 2, "two documents");
     assert_eq!(pad.text(), "one");
-    pad.command(FILES_FIRST + 1);
+    pad.command(SESSIONS_FIRST + 1);
     assert_eq!(pad.text(), "two");
     post(pad.hwnd, WM_CLOSE, 0, 0);
     assert_eq!(pad.wait_exit(), 0, "the window keeps the session");
@@ -1928,7 +1940,7 @@ fn the_session_matches_short_and_long_spellings() {
         eprintln!("8.3 names are off on this volume: nothing to compare");
         return;
     }
-    let inst = files_install("sessshort", &[]);
+    let inst = sessions_install("sessshort", &[]);
     let file = session_file(&inst);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let (x_short, gone_long) = (short.join("x.txt").display().to_string(), long.join("gone.txt").display().to_string());
@@ -1937,10 +1949,10 @@ fn the_session_matches_short_and_long_spellings() {
     pad.wait_visible();
     assert!(!pad.has_message_box(), "not asked to create it");
     assert_eq!(pad.text(), "kept");
-    assert_eq!(pad.menu_items(FILES_MENU).len(), 2);
+    assert_eq!(pad.menu_items(SESSIONS_MENU).len(), 2);
     pad.open_file(&long.join("x.txt"));
     assert_eq!(pad.text(), "on disk");
-    assert_eq!(pad.menu_items(FILES_MENU).len(), 2, "shown, not opened twice");
+    assert_eq!(pad.menu_items(SESSIONS_MENU).len(), 2, "shown, not opened twice");
     pad.close_discarding();
 }
 
@@ -1950,7 +1962,7 @@ fn the_session_matches_short_and_long_spellings() {
 fn a_file_on_the_command_line_opens_beside_the_session() {
     let d = TempDir::new("sesscmd");
     let (a, b) = (d.file("a.txt", b"alpha"), d.file("b.txt", b"beta"));
-    let inst = files_install("sesscmd", &[]);
+    let inst = sessions_install("sesscmd", &[]);
     let mut pad = inst.launch(&format!("\"{}\"", a.display()), None);
     pad.wait_visible();
     pad.caret_to_end();
@@ -1962,7 +1974,7 @@ fn a_file_on_the_command_line_opens_beside_the_session() {
 
     let mut pad = inst.launch(&format!("\"{}\"", b.display()), None);
     pad.wait_visible();
-    assert_eq!(pad.menu_items(FILES_MENU), [
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [
         ("&1 a.txt *".to_string(), false), ("&2 Untitled *".to_string(), false), ("&3 b.txt".to_string(), true),
     ]);
     assert_eq!(pad.text(), "beta");
@@ -1972,7 +1984,7 @@ fn a_file_on_the_command_line_opens_beside_the_session() {
     let pad = inst.launch(&format!("\"{}\"", a.display()), None);
     pad.wait_visible();
     assert_eq!(pad.text(), "alpha!", "shown with its unsaved change, not loaded again");
-    assert_eq!(pad.menu_items(FILES_MENU).len(), 3);
+    assert_eq!(pad.menu_items(SESSIONS_MENU).len(), 3);
     pad.close_discarding();
 }
 
@@ -1982,7 +1994,7 @@ fn a_file_on_the_command_line_opens_beside_the_session() {
 /// and saves the session.
 #[test]
 fn the_session_belongs_to_the_first_window() {
-    let inst = files_install("sessone", &[]);
+    let inst = sessions_install("sessone", &[]);
     let file = session_file(&inst);
     let mut one = inst.launch("", None);
     one.wait_visible();
@@ -2019,7 +2031,7 @@ fn the_session_belongs_to_the_first_window() {
 /// left whole.
 #[test]
 fn a_session_that_cant_be_saved_leaves_the_questions() {
-    let inst = files_install("sessfail", &[]);
+    let inst = sessions_install("sessfail", &[]);
     let file = session_file(&inst);
     let mut pad = inst.launch("", None);
     pad.wait_visible();
@@ -2056,7 +2068,7 @@ fn a_session_that_cant_be_saved_leaves_the_questions() {
 /// write over it.
 #[test]
 fn a_damaged_session_is_left_alone() {
-    let inst = files_install("sessbad", &[]);
+    let inst = sessions_install("sessbad", &[]);
     let file = session_file(&inst);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let mut bad = session_bytes(&[]);
@@ -2081,7 +2093,7 @@ fn a_damaged_session_is_left_alone() {
 /// let the one closed last write over the other's unsaved text.
 #[test]
 fn the_session_is_owned_once_however_home_is_spelled() {
-    let inst = files_install("sessspell", &[]);
+    let inst = sessions_install("sessspell", &[]);
     let file = session_file(&inst);
     let mut one = inst.launch("", None);
     one.wait_visible();
@@ -2107,7 +2119,7 @@ fn the_session_keeps_the_scroll_position() {
     let d = TempDir::new("sessscroll");
     let lines: String = (0..400).map(|i| format!("line {i} {}\r\n", "word ".repeat(60))).collect();
     let a = d.file("a.txt", lines.as_bytes());
-    let inst = files_install("sessscroll", &[]);
+    let inst = sessions_install("sessscroll", &[]);
     for wrap in [false, true] {
         let mut pad = inst.launch(&format!("\"{}\"", a.display()), None);
         pad.wait_visible();
@@ -2126,6 +2138,27 @@ fn the_session_keeps_the_scroll_position() {
     }
 }
 
+/// sessions.dll loads after lines.dll, so lines.dll has the startup control
+/// when the restore puts the first document into it: the strip must still be
+/// as wide as that document's line count needs (3 digits for 100 lines), with
+/// Word Wrap on or off.
+#[test]
+fn a_restored_document_gets_its_line_number_strip() {
+    let side = |pad: &Pad| { let e = pad.edit(); window_size(e).0 - client_size(e).0 };
+    let inst = sessions_install("sesslines", &["lines"]);
+    let file = session_file(&inst);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, session_bytes(&[("", Some(&"x\r\n".repeat(99)), true)])).unwrap();
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    let three = side(&pad);
+    set_text(pad.edit(), "x\r\n");
+    let one_line = side(&pad);
+    // 99 line breaks make 100 lines: three digits, one more than a single line needs.
+    assert!(three > one_line, "100 lines need a wider strip than 1: {three} against {one_line}");
+    pad.close_discarding();
+}
+
 /// A file whose folder or drive can't be reached (an unplugged drive, an
 /// offline share) isn't counted as deleted: it stays in the session for when
 /// it is back. One deleted from a folder that is there is left out. A share
@@ -2139,7 +2172,7 @@ fn the_session_keeps_files_it_cant_reach() {
     let unplugged = format!("{drive}:\\stick\\notes.txt");
     // TEST-NET-1: never answers, or fails at once without a network.
     let offline = r"\\192.0.2.1\share\plan.txt".to_string();
-    let inst = files_install("sessreach", &[]);
+    let inst = sessions_install("sessreach", &[]);
     let file = session_file(&inst);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let p = a.display().to_string();
@@ -2149,7 +2182,7 @@ fn the_session_keeps_files_it_cant_reach() {
     let mut pad = inst.launch("", None);
     pad.wait_visible();
     assert!(started.elapsed() < std::time::Duration::from_secs(6), "waited {:?}", started.elapsed());
-    assert_eq!(pad.menu_items(FILES_MENU), [("&1 a.txt".to_string(), true)]);
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [("&1 a.txt".to_string(), true)]);
     assert_eq!(send(status_of(&pad), 0x40C, 0, 0) & 0xFFFF,
                " Not found, so not opened: deleted.txt; Couldn't be read, kept in the session: notes.txt, plan.txt".len());
     post(pad.hwnd, WM_CLOSE, 0, 0);
@@ -2198,7 +2231,7 @@ fn two_spellings_of_one_file_are_one_document() {
         eprintln!("8.3 names are off on this volume: nothing to compare");
         return;
     }
-    let inst = files_install("spellings", &[]);
+    let inst = sessions_install("spellings", &[]);
     let pad = inst.launch(&format!("\"{}\"", short.display()), None);
     pad.wait_visible();
     // A changed Untitled, so the Open below can't reuse it.
@@ -2206,7 +2239,7 @@ fn two_spellings_of_one_file_are_one_document() {
     pad.type_text("x");
     pad.open_file(&long);
     assert_eq!(pad.text(), "a");
-    assert_eq!(pad.menu_items(FILES_MENU).len(), 2, "shown, not opened twice");
+    assert_eq!(pad.menu_items(SESSIONS_MENU).len(), 2, "shown, not opened twice");
     pad.command(IDM_LASTDOC);
     assert_eq!(pad.text(), "x");
     std::fs::remove_file(&long).unwrap();

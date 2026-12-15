@@ -1,11 +1,11 @@
 [package]
-name = "n7e_files"
+name = "n7e_sessions"
 version = "1.0.0"
 edition = "2021"
-description = "The Files menu for n7e pad, as a plugin DLL (plugins\\files.dll)"
+description = "The Sessions menu for n7e pad, as a plugin DLL (plugins\\sessions.dll)"
 
 [lib]
-name = "files"
+name = "sessions"
 crate-type = ["cdylib"]
 
 [dependencies]

@@ -1,4 +1,4 @@
-//! The Files menu and the session for n7e pad: `plugins\files.dll`.
+//! The Sessions menu and the session for n7e pad: `plugins\sessions.dll`.
 //!
 //! The host keeps the open documents (File > Open adds one, File > Close
 //! closes one); this plugin lists them in a menu of its own, which it fills
@@ -76,7 +76,7 @@ struct State {
     /// startup (locked, say): saved with the session again, so they aren't
     /// dropped from it.
     held: Vec<Held>,
-    /// The status bar shows files.dll's report, to be cleared when it's stale.
+    /// The status bar shows sessions.dll's report, to be cleared when it's stale.
     status_ours: bool,
     /// `on_closing` has run, and the user has done nothing since: `shutdown`
     /// needn't save the session again (nor save text the user then chose not
@@ -103,7 +103,7 @@ fn st() -> &'static mut State { unsafe { &mut *core::ptr::addr_of_mut!(STATE) } 
 static PLUGIN: PluginApi = PluginApi {
     size: core::mem::size_of::<PluginApi>() as u32,
     version: API_VERSION,
-    name: Utf8::new("Files menu"),
+    name: Utf8::new("Sessions"),
     on_message,
     on_document_loaded,
     shutdown,
@@ -154,7 +154,7 @@ extern "C" fn on_document_loaded() {
     let s = st();
     if s.added { return; }
     s.added = true;
-    let title = wide("F&iles");
+    let title = wide("&Sessions");
     let mut first = 0;
     (host().add_menu)(host().ctx, Utf16::new(&title), &mut first);
     s.first = first;
@@ -168,7 +168,7 @@ extern "C" fn on_command(id: u32) {
     if (id as usize) < DOC_IDS { (h.switch_doc)(h.ctx, id as usize); }
 }
 
-/// The Files menu is opening: list the documents, the one shown checked.
+/// The Sessions menu is opening: list the documents, the one shown checked.
 extern "C" fn on_menu(menu: *mut c_void) {
     let h = host();
     let m = menu as H;
@@ -436,7 +436,7 @@ fn reach(p: &Path) -> Reach {
     }
 }
 
-/// Put `report` in the status bar, or clear one of files.dll's own that is
+/// Put `report` in the status bar, or clear one of sessions.dll's own that is
 /// now stale; other plugins' status text is left alone.
 fn show_report(report: &[u16]) {
     let h = host();
@@ -544,7 +544,7 @@ mod tests {
 
     #[test]
     fn reach_tells_gone_from_away() {
-        let dir = std::env::temp_dir().join(format!("n7e_files_reach_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("n7e_sessions_reach_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let here = dir.join("here.txt");
         std::fs::write(&here, b"x").unwrap();
