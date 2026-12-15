@@ -8,7 +8,9 @@ You are picking up **$ARGUMENTS** from the Forgejo repo `craig/n7e_pad`: an issu
 
 **Running this skill is the user's go-ahead to commit, push the issue's branch and open a pull request, or, for a PR, to commit and push to that PR's branch** (the user's decisions, 2026-12-10 and 2026-12-11). It is not a go-ahead to push to `main` or `v1`, merge the PR, push tags, tag a release or force-push: never do those.
 
-The work is split in two (issue 23). **Part A** is yours, the session that ran the skill: read the issue, check that it says what "done" looks like, size the work, set up the worktree, and hand it to one agent with the model and effort that size calls for. **Part B** is the agent's: plan, work, keep the issue up to date, test, commit, push and open the PR. Last, you check what was done and report. There is no review agent (the user's decision, 2026-12-15, to use fewer agents): the user reviews the PR.
+The work is split in two (issue 23). **Part A** is yours, the session that ran the skill: read the issue, check that it says what "done" looks like, size the work, set up the worktree, and hand it to one agent with the model and effort that size calls for. **Part B** is the agent's: plan, work, keep the issue up to date, test, commit, push and open the PR. Then, unless the work is Trivial, you have a second, cheap agent review the PR once and post its review on it, and hand that back to the first agent, which fixes, pushes and answers on the PR (a subagent can't start another agent, which is why you pass the work between the two). Last, you check what was done and report. The user reviews the PR after that.
+
+**The review is kept lean** (the user's decision, 2026-12-15; an earlier review step was dropped that day for costing too much): Sonnet, one round, no second look by the reviewer, a short capped list of findings that each need a concrete failing case, and **no tests run again**: the developer's test results are posted on the PR and handed to the reviewer, because the suite, the fuzz tests above all, takes a long time.
 
 ## The Forgejo helper
 
@@ -76,6 +78,8 @@ git worktree add -b issue-N-<slug> .claude/worktrees/issue-N origin/<base>
 
 If the branch or worktree already exists (an earlier run), reuse it: look at its commits and the issue's comments to see how far it got, and tell the agent.
 
+Note `git -C <worktree> rev-parse HEAD` as the **start commit**: the review (A5) covers everything after it.
+
 ## A4. Hand the work to an agent
 
 Start one agent with the Agent tool: `subagent_type` `general-purpose`, the `model` and `effort` from A2, `description` `Issue N: <short title>`, and a prompt that holds everything it needs, since it starts with none of this conversation:
@@ -91,15 +95,38 @@ Read C:\Development\n7e_pad\CLAUDE.md, then <this skill's base directory>\SKILL.
 - How far an earlier run got: <commits and comments, or "nothing yet">
 ```
 
-Wait for it to finish; don't poll it. While it runs, don't change the worktree or post on the issue yourself. It comes back either with a question or with its report (B6).
+Wait for it to finish; don't poll it. While it runs, don't change the worktree or post on the issue yourself. It comes back either with a question or with the PR opened (B5).
 
 **If it comes back with a question**, it has already posted it on the issue. Ask the user the same question in the chat; when they answer, give the agent the answer with `SendMessage` (to the agent's id) so it carries on where it stopped. Don't start a new agent for it.
 
-## A5. Check and report
+## A5. Have the PR reviewed, once
 
-The agent's report is its own account, not proof. Check it: `git -C <worktree> log --oneline origin/<base>..` and `git -C <worktree> log --show-signature -1` (signed, by `n7e_dev1`, no AI attribution), `git -C <worktree> status` (clean), `prs -Head issue-N-<slug>` (the PR is open), and `issue -Number N` (the plan, decisions and PR link are there). If something it said was done isn't, give it back to the agent with `SendMessage`, or say so to the user.
+**Trivial work gets no review.** Tell the developer "No review for a Trivial change. Carry on from B7." and go on to A6. But first glance at `git -C <worktree> diff --stat <start commit>..HEAD`: if it came out bigger or riskier than Trivial (more than a few lines of Rust, or code a Large or Critical row names), review it.
 
-Then report in a few lines: the PR's URL, the branch and worktree, the commits, the size and models chosen, the decisions recorded on the issue, what was tested and what wasn't, and anything left for the user. Leave the worktree in place (the user may want to look at it, and later fixes go there).
+Otherwise start a **second, new** agent (not a fork, and not the developer: it shouldn't share the developer's assumptions or carry its long context): `subagent_type` `general-purpose`, `model` `sonnet`, `effort` `medium` (`high` for Critical work; never Opus unless the user's notes ask for it), `description` `Review PR <number>`, and this prompt, with everything filled in so it fetches nothing it doesn't need:
+
+```text
+You are reviewing Forgejo pull request #<PR> of craig/n7e_pad, "<title>", once, and posting your review on it as a comment. Don't edit any file, commit or push.
+- The change: `git -C <worktree> diff <start commit>..HEAD` (`git -C <worktree> log --oneline <start commit>..HEAD` for its commits). Read the diff, then only as much of the code around it as you need to judge it. Don't read whole files you don't need.
+- What it is for. Done means: <A1's definition of done>. Don't fetch the issue or the PR: this is all you need.
+- CLAUDE.md is about 27K tokens; don't read it whole. If it isn't already in your context, Grep C:\Development\n7e_pad\CLAUDE.md for the sections the diff touches (the code map in §4, and §5 if startup or loading changed).
+- Tests: already run by the developer, on <commit>: <the developer's test result, from B5, word for word: commands, counts, fuzz settings, passed or what failed and why>. They are also in the PR's Testing section. **Don't run the suite, the fuzz tests or the monkey tests.** Only to confirm a bug you suspect, you may build and run one single named test, with $env:CARGO_TARGET_DIR = "$env:TEMP\n7e_pad-target-issue-N-review", its output sent to a log file of which you read only the `test result:` line and any failure.
+Look for: bugs, each with the concrete input or sequence of steps that goes wrong (no concrete case, no finding; if you only suspect one, say what single test or run would settle it, as a suggestion); the change not doing what "done" means, or doing something it shouldn't; broken CLAUDE.md conventions and invariants; missing or weakened tests; startup or loading changed without a measurement (§5); CLAUDE.md or README not updated; on a v1 base, anything that isn't a bug fix. Don't report style or wording preferences.
+Write the review to a file in <scratchpad> (UTF-8, no BOM): first line `**Review** (sonnet, <effort> effort)`; then at most 5 **must fix** findings, most severe first, each with `path:line`, what is wrong, the case that goes wrong, and a suggested fix; then any suggestions, one line each. If nothing is worth changing, say so in one line. Post it with `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Development\n7e_pad\.claude\skills\start-work\forgejo.ps1 comment -Number <PR> -BodyFile <file>`. Never print the FORGEJO_TOKEN or the server's hostname.
+End with the comment's URL and the findings, nothing else.
+```
+
+Note `git -C <worktree> rev-parse HEAD` (the **head before the fixes**), then send the developer the review with `SendMessage`: "The review is on the PR: <url>. <findings in full>. Answer it as in B6." If the review found nothing, send instead: "The review found nothing. Carry on from B7."
+
+**There is no second round.** The reviewer doesn't look at the fixes. When the developer comes back with its answer, check it yourself, cheaply: read its answer comment and `git -C <worktree> diff --stat <head before the fixes>..HEAD`, and that every must-fix is either fixed or answered with a reason. Whatever is still open stays on the PR for the user; say so in your report. Then tell the developer: "Carry on from B7."
+
+The reviewer posts as `claude`, so a later `/start-work pr<number>` doesn't take its comments for requests. The developer has answered them by then.
+
+## A6. Check and report
+
+The agent's report is its own account, not proof. Check it: `git -C <worktree> log --oneline origin/<base>..` and `git -C <worktree> log --show-signature -1` (signed, by `n7e_dev1`, no AI attribution), `git -C <worktree> status` (clean), `prs -Head issue-N-<slug>` (the PR is open), `issue -Number N` (the plan, decisions and PR link are there), and, if there was a review, `pull -Number <PR>` (the review and the answer to it are there). If something it said was done isn't, give it back to the agent with `SendMessage`, or say so to the user.
+
+Then report in a few lines: the PR's URL, the branch and worktree, the commits, the size and models chosen, the decisions recorded on the issue, what the review found and what became of it (anything left open, plainly), what was tested and what wasn't, and anything left for the user. Leave the worktree in place (the user may want to look at it, and later fixes go there).
 
 # Part B: the agent
 
@@ -158,7 +185,11 @@ While working, run only the tests that cover what you changed (`cargo test -p <c
 
 **Keep test output out of your context:** it is the biggest token cost of a run. Send every cargo command's output to a log file in the scratchpad (`cargo test *> <log>`), then read only what you need: the `test result:` lines, and for a failure its `---- name stdout ----` block and the `failures:` list (`Select-String -Path <log> -Pattern 'test result:|FAILED|panicked|^error'`). Never read a whole build or test log, and don't re-run a passing suite to look at it again. If tests fail, fix them; if a failure is unrelated to this work (fails on `origin/<base>` too), say so on the issue and in the PR rather than hiding it. Never skip or weaken a test to get green.
 
-This run is the one the commit skill (B4) relies on, so it doesn't run the suite again: note its result (passed, how many tests, any unrelated failures and why) and change no file after it. If you do change one, run the suite again.
+This run is the one the commit skill (B4) and the reviewer (A5) rely on, so neither runs the suite again: the suite, the fuzz tests above all, takes a long time. Note its **test result**, which B5 posts on the PR word for word:
+- the commit it ran on (`git rev-parse --short HEAD`, once committed; change no file after the run, or run the suite again);
+- the commands, and the knobs if not the defaults (`N7E_FUZZ_ITERS`, `N7E_MONKEY_STEPS`, `N7E_FUZZ_SEED`);
+- each test binary's `test result:` line, cut down to its name and counts (`gui: 214 passed, 0 failed, 2 ignored`);
+- any failure: its name and why (unrelated ones: that they fail on `origin/<base>` too).
 
 ## B4. Commit and push
 
@@ -180,7 +211,7 @@ Closes #N
 - ... (the same decisions as on the issue, in short)
 
 ## Testing
-- `cargo test`: passed / what failed and why
+- Test result (B3), on `<commit>`: the commands and knobs, each binary's counts, and any failure and why
 - Measured: the benchmark table posted on the issue (B2), repeated here below this list, or "nothing that touches startup or loading, not measured"
 - Not covered by automated tests: ... (checked by hand how, or not at all)
 
@@ -209,9 +240,26 @@ Finally post a short comment on the issue: `Pull request: <url>`, with one line 
 
 **v1 too:** if this fixes a bug `v1` also has, say so in the PR and in your report, so the user can be offered the fix on `v1` afterwards. Don't do it in this run.
 
-## B6. Report
+Then **stop for the review**: end your turn with `PR opened: <url>`, a short summary of what changed, B3's test result word for word (the reviewer is given it instead of running the tests), and anything you are unsure of. The session that started you has another agent review the PR once, then hands the work back to you, or tells you to carry on from B7.
 
-End with: the PR's URL, the commits, the decisions posted on the issue, what was tested (the commands, the commit they ran on, passed or which failed and why) and what wasn't, any screenshots posted, and anything left undone.
+## B6. Answer the review
+
+The review is a comment on the PR. Take each finding in turn: fix it, or say why not (a finding can be wrong; say what it missed). Suggestions are yours to take or leave; a line each is enough.
+
+Test the fixes without running the whole suite again unless you must: run the tests that cover what you changed (`cargo test -p <crate> <name>`, `--test gui <name>`), plus a new test for any bug the review found. Run the whole suite again only if a fix changes code many tests go through (state shared between documents, undo, Save and Open, the plugin host) or more than a few lines; then note its result as in B3. Commit and push the fixes as in B4, passing the commit skill the result of what you ran. Then post one comment on the PR:
+
+```markdown
+**Answer to the review**
+- <finding, in a line>: fixed in <commit> / not changed, because ...
+
+**Tests since the review**, on `<commit>`: <the tests run, and their counts>; the full result on `<commit>` above stands for the rest
+```
+
+End your turn with that comment's URL and the same list. The reviewer doesn't look again. When told "Carry on from B7", go on.
+
+## B7. Report
+
+End with: the PR's URL, the commits, the decisions posted on the issue, the review's findings and what was done about them (anything still open, said plainly), what was tested (the commands, the commit they ran on, passed or which failed and why) and what wasn't, any screenshots posted, and anything left undone.
 
 # On a pull request
 
@@ -238,10 +286,12 @@ Then `git -C <worktree> status --porcelain` must be empty and `git -C <worktree>
 
 **A4: the prompt** starts `You are making further changes to Forgejo pull request #N of craig/n7e_pad, "<title>" (branch <head>, base <base>).`, tells the agent to follow Part B with the differences in "On a pull request", and gives the requests in full, each with its author and where it is (a comment, a review, or `path` line `line` of a line comment), as its definition of done.
 
-**A5** also checks that the new commits are on `origin/<head>` and that the PR has the agent's comments.
+**A5:** the review covers only this round's changes (since the start commit, taken after the pull), with the PR's requests as what it is for.
+
+**A6** also checks that the new commits are on `origin/<head>` and that the PR has the agent's comments.
 
 **Part B on a PR.** Everything is posted on the PR, never on the issue it closes:
 - **B1:** the plan comment opens `Picking up the requests since <date of claude's last comment, or "the PR was opened"> (<size>: <model>, <effort> effort).` and plans each request in turn.
 - **B4:** commit with the `commit` skill, passing `push` and naming `<head>` as the branch. Push only that branch, `git push origin <head>`; if it is rejected, stop and say so in your report; never force-push.
-- **B5:** don't open a PR. Post one comment on the PR that answers each request in turn: what was done and in which commit, or why it wasn't done. Answer line comments in it too, by file and line (the helper can't reply inside a review's thread). Attach screenshots to that comment, as in B5. If the PR's description has become wrong, say what changed in that comment rather than editing the description.
-- **B6:** the report names the PR and the requests answered.
+- **B5:** don't open a PR. Post one comment on the PR that answers each request in turn: what was done and in which commit, or why it wasn't done. Answer line comments in it too, by file and line (the helper can't reply inside a review's thread). Attach screenshots to that comment, as in B5. If the PR's description has become wrong, say what changed in that comment rather than editing the description. Put B3's test result in that comment, under `**Testing**`, since there is no new PR body for it. Then stop for the review as in B5, ending with that comment's URL.
+- **B7:** the report names the PR and the requests answered.
