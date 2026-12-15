@@ -123,8 +123,11 @@ pub struct App {
     bars: (bool, bool),
     /// The text changed since `edit_call` last looked (EN_CHANGE).
     changed: bool,
-    /// A line last found wider than the view (only a hint), for `fit_hbar`.
-    wide_line: usize,
+    /// A line last found wider than the view (only a hint), for `fit_hbar`:
+    /// its number, and its start's distance from the end of the text.
+    wide_line: (usize, usize),
+    /// `fit_hbar` laid the text out and the bar stayed: wait for `layout()`.
+    hbar_stuck: bool,
     /// The file's `text::stamp` as last loaded, saved or asked about.
     disk: Option<text::Stamp>,
     /// Watches the file for other programs' changes while n7e pad is in front.
@@ -319,7 +322,8 @@ unsafe fn edit_call(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // After WM_NCDESTROY the control is gone.
     if a.edit_depth == 0 && h == a.edit && m != WM_NCDESTROY {
         // WM_SETTEXT lays the text out afresh, range included.
-        if core::mem::take(&mut a.changed) && a.bars.1 && m != WM_SETTEXT { fit_hbar(); }
+        if m == WM_SETTEXT { a.hbar_stuck = false; }
+        if core::mem::take(&mut a.changed) && a.bars.1 && !a.hbar_stuck && m != WM_SETTEXT { fit_hbar(); }
         if scroll_needed() != app().bars { layout(); }
     }
     r
@@ -339,11 +343,15 @@ unsafe fn fit_hbar() {
     let (page, maxw) = (si.nPage, cell_size().2.max(1) as u32);
     let total = GetWindowTextLengthW(a.edit).max(0) as usize;
     let wide = |s: usize, n: usize| line_wider(s, n, s + n == total, page, maxw);
-    let caret = edit_query(EM_LINEFROMCHAR, edit_query(EM_GETCARETINDEX, 0, 0) as usize, 0) as usize;
-    for i in [a.wide_line, caret] {
+    let line_of = |c: usize| edit_query(EM_LINEFROMCHAR, c, 0) as usize;
+    let caret = line_of(edit_query(EM_GETCARETINDEX, 0, 0) as usize);
+    // The wide line by its number (kept by edits after it) and by its
+    // distance from the end (kept by edits before it, Enter above it say).
+    let (n, d) = a.wide_line;
+    for i in [n, line_of(total.saturating_sub(d)), caret] {
         let s = edit_query(EM_LINEINDEX, i, 0);
         if s >= 0 && wide(s as usize, edit_query(EM_LINELENGTH, s as usize, 0) as usize) {
-            app().wide_line = i;
+            app().wide_line = (i, total - s as usize);
             return;
         }
     }
@@ -356,10 +364,14 @@ unsafe fn fit_hbar() {
         None
     });
     match found {
-        Some(s) => app().wide_line = edit_query(EM_LINEFROMCHAR, s, 0) as usize,
+        Some(s) => app().wide_line = (line_of(s), total - s),
         None => {
             edit_query(WM_HSCROLL, SB_LEFT, 0);
             set_tab_stops(a.edit); // the same stops, but a fresh layout
+            // The control still finds a line too wide where measuring didn't
+            // (a glyph wider than the bound allows): don't try again on every
+            // key, but only once `layout()` has run (resize, another document).
+            app().hbar_stuck = scroll_needed().1;
         }
     }
 }
@@ -860,6 +872,7 @@ fn layout() {
         // The control can only grey out a scroll bar with nothing to scroll, and
         // stops updating one that is hidden, so such a bar goes past the edge.
         a.bars = scroll_needed();
+        a.hbar_stuck = false;
         let dpi = GetDpiForWindow(a.edit);
         let w = rc.right + if a.bars.0 { 0 } else { GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) };
         let h = (rc.bottom - sb_h).max(0) + if a.bars.1 || a.s.wrap { 0 } else { GetSystemMetricsForDpi(SM_CYHSCROLL, dpi) };
@@ -1898,7 +1911,7 @@ fn main() {
             title_dirty: false, last_status: (-1, -1, 0), edit_proc: 0, caret_hook: 0,
             edit_depth: 0, plugins: Vec::new(), plugin_files: Vec::new(), in_plugin: false,
             text_lock: 0, text_ptr: null(), text_len: 0, doc_locks: Vec::new(), plugin_status: String::new(), status_title: false,
-            caret_block: false, bars: (true, true), changed: false, wide_line: 0, disk: None, watcher: None, active: false,
+            caret_block: false, bars: (true, true), changed: false, wide_line: (0, 0), hbar_stuck: false, disk: None, watcher: None, active: false,
             minimized: false, recheck: false, loaded_in_plugin: false,
             undo: undo::History::default(), undo_busy: false,
             docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0,

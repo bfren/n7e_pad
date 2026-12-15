@@ -255,6 +255,9 @@ fn maybe_wide_line_bounds_each_line() {
     assert_eq!(f("中中x\r\n中中", 0), Some((0, 3)), "past ASCII counts twice");
     assert_eq!(f("abcd\r\n\r\nabcd\n", 0), None);
     assert_eq!(f("abcdefg", 7), None, "from the end");
+    assert_eq!(f("ab\r\nabcde\r\n", 0), Some((4, 5)), "a line ending at a CRLF at the end");
+    assert_eq!(f("\t\tx\r\n", 0), Some((0, 3)), "two tabs and a character");
+    assert_eq!(f("é中\r\n", 0), None, "two past ASCII are 40 px");
 }
 
 // ---------------------------------------------------------------- zoom, URL, names
