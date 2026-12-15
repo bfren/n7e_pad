@@ -1,0 +1,12 @@
+[package]
+name = "n7e_move_lines"
+version = "1.0.0"
+edition = "2021"
+description = "Alt+Up and Alt+Down move lines in n7e pad, as a plugin DLL (plugins\\move_lines.dll)"
+
+[lib]
+name = "move_lines"
+crate-type = ["cdylib"]
+
+[dependencies]
+n7e_plugin_api = { path = "../../plugin_api" }
