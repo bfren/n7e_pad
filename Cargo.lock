@@ -10,6 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "n7e_move_lines"
+version = "1.0.0"
+dependencies = [
+ "n7e_plugin_api",
+]
+
+[[package]]
 name = "n7e_pad"
 version = "0.1.0"
 dependencies = [

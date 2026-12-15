@@ -265,8 +265,13 @@ extern "C" fn h_replace(_: *mut c_void, s: usize, e: usize, t: Utf16) {
     if v.try_reserve_exact(src.len() + 1).is_err() { return out_of_memory(); }
     v.extend_from_slice(src);
     unlock_text();
+    // Undo gives back the user's selection, not the range selected here.
+    let (ss, se) = get_sel();
+    let caret = unsafe { send(app().edit, EM_GETCARETINDEX, 0, 0) } as usize;
+    app().sel_before = Some(if caret == ss { (se, ss) } else { (ss, se) });
     unsafe { send(app().edit, EM_SETSEL, s, e as isize) };
     replace_sel(v);
+    app().sel_before = None;
 }
 
 extern "C" fn h_set_selection(_: *mut c_void, anchor: usize, caret: usize) { set_sel(anchor, caret) }

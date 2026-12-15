@@ -55,11 +55,12 @@ If you clone the repository and build the `main` branch, you get the latest v2 f
 - **Several files in one window**: **File > Open** and **File > New** open a document beside the others instead of replacing the one shown, and **File > Close** (Ctrl+F4) closes it. The **Sessions** menu (the `sessions.dll` plugin) lists them, with `*` on those with unsaved changes; choose one to show it, or middle-click it to close it as File > Close would. **Ctrl+Tab** goes back to the last document shown, and pressing it again returns. Each document keeps its own selection, scroll position, zoom and undo history.
 - **Settings in a text file**: preferences live in `.n7e_pad\config` in your user folder, plain `name=value` lines you can edit. See [Settings](#settings).
 - **Spaces for Tab**: Tab types spaces up to the next tab stop, and indenting adds 4 spaces, unless the config file says `tabs_to_spaces=false`. See [Settings](#settings).
+- **Move lines**: Alt+Up and Alt+Down move the current line, or the selected lines, up or down (the `move_lines.dll` plugin). See [Plugins](#plugins).
 - **The session**: closing n7e pad saves its documents, unsaved text and Untitled documents included, without asking, and the next start opens them all again. See [Plugins](#plugins).
 
 ## Install
 
-Download `n7e_pad-<version>-x86_64-windows.zip` from the Releases page, unzip it anywhere and run `n7e_pad.exe`. There is no installer. The zip also holds `plugins\vim.dll` (Vim keys), `plugins\lines.dll` (line numbers) and `plugins\sessions.dll` (the Sessions menu and the session); delete any of them to turn it off, or download the bare `n7e_pad-<version>-x86_64-windows.exe` instead for a plain Notepad. Preferences are stored in a plain-text file, `.n7e_pad\config` in your user folder (see [Settings](#settings)).
+Download `n7e_pad-<version>-x86_64-windows.zip` from the Releases page, unzip it anywhere and run `n7e_pad.exe`. There is no installer. The zip also holds `plugins\vim.dll` (Vim keys), `plugins\lines.dll` (line numbers), `plugins\move_lines.dll` (Alt+Up and Alt+Down move lines) and `plugins\sessions.dll` (the Sessions menu and the session); delete any of them to turn it off, or download the bare `n7e_pad-<version>-x86_64-windows.exe` instead for a plain Notepad. Preferences are stored in a plain-text file, `.n7e_pad\config` in your user folder (see [Settings](#settings)).
 
 ```powershell
 n7e_pad.exe "C:\path\to\file.txt"
@@ -144,6 +145,8 @@ Plugins are ordinary native code running inside the editor, with no sandbox, so 
 
 Line numbers are a plugin too, `lines.dll`: with `plugins\lines.dll` in place, each line's number is shown in a shaded strip left of the text. With Word Wrap on, only the first row of each line gets one. With Vim keys on, the numbers follow Vim's `number` and `relativenumber` options, which start off (see [Vim keys](#vim-keys)): put `set number` in your vimrc to keep them.
 
+Moving lines is a plugin too, `move_lines.dll`: with `plugins\move_lines.dll` in place, **Alt+Up** moves the line the caret is on up one line, swapping it with the line above, and **Alt+Down** moves it down; with text selected, every line the selection touches moves (a selection ending at the very start of a line leaves that line out). The moved text stays selected, or the caret stays where it was in its line, and each move is one step for Undo, which gives back the selection as it was before the move. Nothing happens at the first or last line. Lines are the file's lines, so with Word Wrap on a wrapped line moves whole. Each line break stays where it was, so a last line with no line break still has none afterwards. The arrows of the numeric keypad aren't used (Alt with them types a character by its code). With Vim keys on, the keys work in every mode, and Visual mode carries on from the moved lines.
+
 The Sessions menu is a plugin too, `sessions.dll`: it lists the documents open in the window, numbered, with a check mark on the one shown, `*` on those with unsaved changes and the full path where two have the same name; choose one to show it. A middle click on an item closes that document as File > Close does, asking first if it has unsaved changes. File > Open, New and Close and Ctrl+Tab (back to the last document shown) are the editor's own and work without the plugin.
 
 `sessions.dll` also keeps **the session**, so you can close n7e pad and pick up where you left off:
@@ -171,7 +174,7 @@ The plugin gets the keystrokes and mouse clicks sent to the text area, a call wh
 
 ## Differences by design
 
-- Plugins: DLLs in a `plugins` folder next to `n7e_pad.exe` add features, and Vim keys come as one (see [Plugins](#plugins)). Help > About lists them. Without a `plugins` folder, n7e pad behaves like the original.
+- Plugins: DLLs in a `plugins` folder next to `n7e_pad.exe` add features, and Vim keys and Alt+Up/Alt+Down moving lines come as plugins (see [Plugins](#plugins)). Help > About lists them. Without a `plugins` folder, n7e pad behaves like the original.
 - Tabs are 4 characters wide. The original's are 8.
 - A scroll bar appears only when there is something to scroll. The original always shows both, greyed out when they aren't needed (only the vertical one with Word Wrap on).
 - Once text is deleted or shortened so that no line is wider than the window, the view goes back to the left edge and the horizontal scroll bar goes, as in Windows 11 Notepad. The original keeps the scroll range of the widest line it has seen until the whole text is replaced.
@@ -234,7 +237,7 @@ $env:CARGO_TARGET_DIR = "$env:TEMP\n7e_pad-target"   # keeps paths under MAX_PAT
 cargo build --release
 ```
 
-The executable ends up in `$env:CARGO_TARGET_DIR\release\n7e_pad.exe`, with the plugins, `vim.dll`, `lines.dll` and `sessions.dll`, beside it. To use a plugin, make a `plugins` folder next to the exe and copy its DLL into it.
+The executable ends up in `$env:CARGO_TARGET_DIR\release\n7e_pad.exe`, with the plugins, `vim.dll`, `lines.dll`, `move_lines.dll` and `sessions.dll`, beside it. To use a plugin, make a `plugins` folder next to the exe and copy its DLL into it.
 
 `cargo test` runs the unit tests, randomised property ("fuzz") tests, and end-to-end tests that launch the app and drive it like a user would. The end-to-end tests need a normal desktop session and give every window a config file of its own (`N7E_PAD_CONFIG`), so your settings aren't touched. See `CLAUDE.md` §6 for the details and for running longer fuzz campaigns.
 
@@ -248,6 +251,7 @@ The executable ends up in `$env:CARGO_TARGET_DIR\release\n7e_pad.exe`, with the 
 | `plugin_api/` | The plugin ABI: C-compatible structs and constants shared by the editor and plugins |
 | `plugins/vim/` | The Vim keys plugin (`vim.dll`): a key-by-key engine with no Win32 calls, its tests, and the adapter to the plugin API |
 | `plugins/lines/` | The line numbers plugin (`lines.dll`) |
+| `plugins/move_lines/` | The plugin that moves lines with Alt+Up and Alt+Down (`move_lines.dll`) |
 | `plugins/sessions/` | The Sessions menu plugin (`sessions.dll`), with the session and its file format (`session.rs`) |
 | `plugins/testplug/` | A plugin used only by the end-to-end tests |
 | `src/text.rs` | File I/O, encoding detection and conversion |

@@ -1477,6 +1477,29 @@ fn vim_undo_reverts_whole_commands() {
     }
 }
 
+/// `u` puts the caret back where it was before the command, as Vim does:
+/// after `dd` or `J` on the caret's column, not where the command's edit began (#65).
+#[test]
+fn vim_undo_puts_the_caret_back() {
+    let vim = Install::with_vim("vimundocaret");
+    let d = TempDir::new("vimundocaretfiles");
+    let p = d.file("c.txt", b"x\r\none two\r\nthree\r\n");
+    let pad = vim.launch(&format!("\"{}\"", p.display()), None);
+    pad.wait_visible();
+    pad.type_text("jwdd");
+    assert_eq!(pad.text(), "x\r\nthree\r\n");
+    pad.type_text("u");
+    assert_eq!(pad.text(), "x\r\none two\r\nthree\r\n");
+    assert_eq!(pad.caret(), 7, "on `two`, where `dd` was typed");
+    // `J` replaces the line break, after the caret: `u` still comes back to the caret.
+    pad.type_text("J");
+    assert_eq!(pad.text(), "x\r\none two three\r\n");
+    pad.type_text("u");
+    assert_eq!(pad.text(), "x\r\none two\r\nthree\r\n");
+    assert_eq!(pad.caret(), 7, "where `J` was typed, not at the joined line break");
+    pad.close_discarding();
+}
+
 /// `u` goes back several changes, `Ctrl+R` forward again, and a count
 /// repeats either.
 #[test]
@@ -2354,3 +2377,83 @@ fn bad_plugins_are_skipped() {
     }
 }
 
+
+// ---------------------------------------------------------------- move_lines.dll
+
+/// Alt+Up or Alt+Down, as the dedicated arrow keys send it (extended, Alt down).
+fn alt_arrow(pad: &Pad, down: bool) {
+    send(pad.edit(), 0x0104, if down { 0x28 } else { 0x26 }, (1 << 24) | (1 << 29) | 1);
+}
+
+fn move_lines_dll() -> (&'static str, Vec<u8>) { ("move_lines.dll", std::fs::read(plugin_dll("move_lines")).unwrap()) }
+
+/// Alt+Up and Alt+Down move the caret's line, or the selected lines, keeping
+/// them selected, one undo step a move; nothing at the first or last line.
+#[test]
+fn alt_arrows_move_lines() {
+    let inst = Install::new("movelines", &[move_lines_dll()]);
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    set_text(pad.edit(), "one\r\ntwo\r\nthree");
+    pad.set_sel(6, 6);
+    alt_arrow(&pad, false);
+    assert_eq!(pad.text(), "two\r\none\r\nthree");
+    assert_eq!(pad.sel(), (1, 1));
+    alt_arrow(&pad, false);
+    assert_eq!(pad.text(), "two\r\none\r\nthree", "the first line stays");
+    alt_arrow(&pad, true);
+    alt_arrow(&pad, true);
+    assert_eq!(pad.text(), "one\r\nthree\r\ntwo", "the last line still has no line break");
+    assert_eq!(pad.sel(), (13, 13));
+    alt_arrow(&pad, true);
+    assert_eq!(pad.text(), "one\r\nthree\r\ntwo", "the last line stays");
+    pad.command(16); // Edit > Undo: one move back
+    assert_eq!(pad.text(), "one\r\ntwo\r\nthree");
+    pad.command(16);
+    assert_eq!(pad.text(), "two\r\none\r\nthree");
+
+    // A selection over two lines, made backward: both move, still selected so.
+    set_text(pad.edit(), "one\r\ntwo\r\nthree");
+    pad.set_sel(8, 2);
+    alt_arrow(&pad, true);
+    assert_eq!(pad.text(), "three\r\none\r\ntwo");
+    assert_eq!((pad.sel(), pad.caret()), ((9, 15), 9));
+    // The keypad's arrows (not extended) are left alone. (Shift or Ctrl held can't be
+    // tested: a sent key carries no modifier state.)
+    send(pad.edit(), 0x0104, 0x26, (1 << 29) | 1);
+    assert_eq!(pad.text(), "three\r\none\r\ntwo");
+    // One Undo puts both lines back, and the selection as it was, backward
+    // (#65: it used to select the three lines the move replaced, 0..15).
+    pad.command(16);
+    assert_eq!(pad.text(), "one\r\ntwo\r\nthree");
+    assert_eq!((pad.sel(), pad.caret()), ((2, 8), 2));
+    pad.close_discarding();
+
+    // Without the plugin the keys do nothing.
+    let pad = Pad::empty();
+    pad.wait_visible();
+    set_text(pad.edit(), "one\r\ntwo");
+    pad.set_sel(6, 6);
+    alt_arrow(&pad, false);
+    assert_eq!(pad.text(), "one\r\ntwo");
+    pad.close_discarding();
+}
+
+/// With Vim keys, Alt+arrows move lines in Normal mode, and in Visual mode
+/// Vim carries on from the moved selection: `d` deletes the moved line.
+#[test]
+fn alt_arrows_move_lines_beside_vim() {
+    let inst = Install::new("movelinesvim", &[move_lines_dll(), ("vim.dll", std::fs::read(plugin_dll("vim")).unwrap())]);
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    set_text(pad.edit(), "a\r\nb\r\nc\r\n");
+    pad.set_sel(0, 0);
+    alt_arrow(&pad, true);
+    assert_eq!(pad.text(), "b\r\na\r\nc\r\n");
+    pad.type_text("V");
+    alt_arrow(&pad, true);
+    assert_eq!(pad.text(), "b\r\nc\r\na\r\n");
+    pad.type_text("d");
+    assert_eq!(pad.text(), "b\r\nc\r\n");
+    pad.close_discarding();
+}
