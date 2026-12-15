@@ -263,8 +263,6 @@ extern "system" {
     pub fn ShowCaret(h: HWND) -> BOOL;
     pub fn SetCaretPos(x: i32, y: i32) -> BOOL;
     pub fn InvalidateRect(h: HWND, r: *const RECT, erase: BOOL) -> BOOL;
-    pub fn SetTimer(h: HWND, id: usize, ms: u32, f: *const c_void) -> usize;
-    pub fn KillTimer(h: HWND, id: usize) -> BOOL;
     pub fn SystemParametersInfoW(action: u32, param: u32, pv: *mut c_void, ini: u32) -> BOOL;
 }
 
@@ -347,8 +345,6 @@ pub const WM_SIZE: u32 = 0x0005;
 pub const WM_SETFOCUS: u32 = 0x0007;
 pub const WM_NCDESTROY: u32 = 0x0082;
 pub const WM_SETTEXT: u32 = 0x000C;
-pub const WM_TIMER: u32 = 0x0113;
-pub const WM_GETTEXTLENGTH: u32 = 0x000E;
 pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_QUERYENDSESSION: u32 = 0x0011;
 pub const WM_ENDSESSION: u32 = 0x0016;

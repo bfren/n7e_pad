@@ -839,158 +839,36 @@ fn tabs_are_four_characters_wide() {
     config_delete(&key);
 }
 
-/// (vertical, horizontal): whether each bar is in view, taking room from the text.
-fn bars_in_view(pad: &Pad) -> (bool, bool) {
-    let (w, mut h) = client_size(pad.hwnd);
-    if let Some(sb) = child_of_class(pad.hwnd, "msctls_statusbar32") { h -= window_size(sb).1; }
-    let (ew, eh) = window_size(pad.edit());
-    let (tw, th) = client_size(pad.edit());
-    // The text fills the area, or a bar inside it takes some; one out of view is just past its edge.
-    assert!((tw == w && ew > w || ew == w && tw < w) && (th == h || eh == h && th < h),
-            "area {w}x{h}, control {ew}x{eh}, text {tw}x{th}");
-    (tw < w, th < h)
-}
-
-/// Wait for the bars to be as `want` (a layout of a big text may be put off until typing pauses), or fail.
-fn settle(pad: &Pad, want: (bool, bool), what: &str) {
-    let start = std::time::Instant::now();
-    while bars_in_view(pad) != want && start.elapsed() < std::time::Duration::from_secs(5) { std::thread::sleep(std::time::Duration::from_millis(15)); }
-    assert_eq!(bars_in_view(pad), want, "{what}");
-}
-
-/// Issue 38: the horizontal bar also follows edits other than Backspace, in small and in big files.
-#[test]
-fn horizontal_bar_follows_other_edits() {
-    let pad = Pad::empty();
-    pad.wait_visible();
-    // Splitting a long line with Enter makes both halves narrower though the text grows.
-    set_text(pad.edit(), &"x".repeat(200));
-    settle(&pad, (false, true), "one long line");
-    pad.set_sel(100, 100);
-    pad.type_text("\r");
-    settle(&pad, (false, false), "split with Enter");
-    // Undo joins them again (the control widens its range by itself); redo splits them.
-    pad.command(IDM_UNDO);
-    settle(&pad, (false, true), "undo of the split");
-    pad.command(IDM_REDO);
-    settle(&pad, (false, false), "redo of the split");
-    // Delete and Clear on a selection (not through Backspace).
-    set_text(pad.edit(), &"x".repeat(200));
-    pad.set_sel(10, 10);
-    for _ in 0..190 { send(pad.edit(), 0x0100, 0x2E, 0); } // WM_KEYDOWN, VK_DELETE
-    settle(&pad, (false, false), "Delete");
-    set_text(pad.edit(), &"x".repeat(200));
-    pad.set_sel(10, -1);
-    send(pad.edit(), 0x0303, 0, 0); // WM_CLEAR
-    settle(&pad, (false, false), "Clear");
-    // Undo of typed text takes the bar away, and redo brings it back.
-    set_text(pad.edit(), "");
-    pad.type_text(&"y".repeat(200));
-    settle(&pad, (false, true), "typed");
-    pad.command(IDM_UNDO);
-    settle(&pad, (false, false), "typing undone");
-    pad.command(IDM_REDO);
-    settle(&pad, (false, true), "typing redone");
-    pad.close_discarding();
-}
-
-/// In a big file one layout takes long, so a run of Backspaces must not wait for one each:
-/// they are done after a pause, and the bar still goes in the end.
-#[test]
-fn horizontal_bar_follows_deletes_in_a_big_file() {
-    let d = TempDir::new("hbig");
-    let mut text = "abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij text\r\n".repeat(100_000);
-    text.push_str(&"y".repeat(600));
-    let pad = Pad::open(&d.file("big.txt", text.as_bytes()));
-    pad.wait_visible();
-    // The control measures a line when it is first shown, so go to the end to bring the bar in.
-    pad.caret_to_end();
-    send(pad.edit(), 0x00B7, 0, 0); // EM_SCROLLCARET
-    assert_eq!(bars_in_view(&pad).1, true, "the long last line");
-    let started = std::time::Instant::now();
-    for _ in 0..590 { pad.type_text("\x08"); }
-    let typing = started.elapsed();
-    // A layout for each key would take 590 x 60 ms or so.
-    assert!(typing < std::time::Duration::from_secs(15), "590 Backspaces took {typing:?}");
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while bars_in_view(&pad) != (true, false) && std::time::Instant::now() < end { std::thread::sleep(std::time::Duration::from_millis(50)); }
-    assert_eq!(bars_in_view(&pad).1, false, "the bar goes once the line is short (typing took {typing:?})");
-    assert_eq!(hscroll(pad.edit()).2, 0);
-    pad.close_discarding();
-}
-
 #[test]
 fn scroll_bars_show_only_when_there_is_something_to_scroll() {
     let pad = Pad::empty();
     pad.wait_visible();
-    let bars = || bars_in_view(&pad);
-    settle(&pad, (false, false), "empty");
+    // (vertical, horizontal): whether each bar is in view, taking room from the text.
+    let bars = || {
+        let (w, mut h) = client_size(pad.hwnd);
+        if let Some(sb) = child_of_class(pad.hwnd, "msctls_statusbar32") { h -= window_size(sb).1; }
+        let (ew, eh) = window_size(pad.edit());
+        let (tw, th) = client_size(pad.edit());
+        // The text fills the area, or a bar inside it takes some; one out of view is just past its edge.
+        assert!((tw == w && ew > w || ew == w && tw < w) && (th == h || eh == h && th < h),
+                "area {w}x{h}, control {ew}x{eh}, text {tw}x{th}");
+        (tw < w, th < h)
+    };
+    assert_eq!(bars(), (false, false), "empty");
     set_text(pad.edit(), &"x\r\n".repeat(500));
-    settle(&pad, (true, false), "many lines");
+    assert_eq!(bars(), (true, false), "many lines");
     set_text(pad.edit(), &"x".repeat(5000));
-    settle(&pad, (false, true), "one long line");
+    assert_eq!(bars(), (false, true), "one long line");
     set_text(pad.edit(), "");
-    settle(&pad, (false, false), "emptied");
-    // Issue 38: shortening the line by typing must take the bar away again,
-    // though the control keeps the widest extent it has seen.
-    set_text(pad.edit(), &"x".repeat(5000));
-    settle(&pad, (false, true), "long line again");
-    pad.set_sel(10, -1);
-    pad.type_text("\x08");
-    assert_eq!(pad.text(), "x".repeat(10));
-    settle(&pad, (false, false), "long line shortened by typing");
-    // Deleting one character at a time (as the newer Notepad does): the range
-    // shrinks with the text, and once nothing needs scrolling the view is back at
-    // the left edge and the bar is gone.
-    // Also zoomed in, where the range is in bigger pixels.
-    for zoom in 0..3 {
-        set_text(pad.edit(), &"x".repeat(300));
-        pad.caret_to_end();
-        let (full, _, _) = hscroll(pad.edit());
-        let (mut last, mut shrank) = (full, false);
-        for n in 1..=300 {
-            pad.type_text("\x08");
-            let (range, page, pos) = hscroll(pad.edit());
-            assert!(range <= last, "zoom step {zoom}: range grew from {last} to {range} after {n} deletes");
-            shrank |= range + 100 < full;
-            if bars() == (false, false) {
-                assert_eq!(pos, 0, "zoom step {zoom}: view still scrolled after {n} deletes (range {range}, page {page})");
-                break;
-            }
-            last = range;
-        }
-        // A layout put off until typing paused may be still to come.
-        settle(&pad, (false, false), "bar still in view with nothing left");
-        let (range, page, pos) = hscroll(pad.edit());
-        assert_eq!(pos, 0, "zoom step {zoom}: view still scrolled (range {range}, page {page})");
-        shrank |= range + 100 < full;
-        assert!(shrank, "zoom step {zoom}: range never shrank from {full}");
-        pad.command(IDM_ZOOMIN);
-    }
-    pad.command(IDM_ZOOMRESET);
-    // Deleting in a line that isn't the widest leaves the bar and the range as they are.
-    set_text(pad.edit(), &format!("{}\r\n{}", "x".repeat(300), "y".repeat(200)));
-    let widest = hscroll(pad.edit()).0;
-    pad.set_sel(302 + 200, 302 + 200);
-    for _ in 0..50 { pad.type_text("\x08"); }
-    assert_eq!((bars(), hscroll(pad.edit()).0), ((false, true), widest), "shorter line edited");
-    // With two long lines the bar stays until both are short.
-    set_text(pad.edit(), &format!("{}\r\n{}", "x".repeat(5000), "y".repeat(5000)));
-    pad.set_sel(5002 + 10, -1);
-    pad.type_text("\x08");
-    settle(&pad, (false, true), "one long line left");
-    pad.set_sel(10, 5002);
-    pad.type_text("\x08");
-    settle(&pad, (false, false), "both shortened");
-    set_text(pad.edit(), "");
+    assert_eq!(bars(), (false, false), "emptied");
     pad.command(IDM_WRAP);
-    settle(&pad, (false, false), "word wrap, empty");
+    assert_eq!(bars(), (false, false), "word wrap, empty");
     set_text(pad.edit(), &"x ".repeat(5000));
-    settle(&pad, (true, false), "word wrap, one long line");
+    assert_eq!(bars(), (true, false), "word wrap, one long line");
     // Typing goes through WM_CHAR rather than WM_SETTEXT.
     pad.set_sel(0, -1);
     pad.type_text("\x08");
-    settle(&pad, (false, false), "word wrap, deleted by typing");
+    assert_eq!(bars(), (false, false), "word wrap, deleted by typing");
     pad.close_discarding();
 }
 

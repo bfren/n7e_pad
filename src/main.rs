@@ -133,9 +133,6 @@ pub struct App {
     recheck: bool,
     /// A document was loaded during a plugin callback: tell the plugins after it.
     loaded_in_plugin: bool,
-    /// The horizontal range needs refreshing (a timer will do it), and the last refresh was slow.
-    hrange_pending: bool,
-    hrange_slow: bool,
     /// Undo and redo (undo.rs). The control's own one-level undo isn't used.
     undo: undo::History,
     /// The text is being changed in a way `undo` already accounts for (a
@@ -311,53 +308,13 @@ fn set_zoom(pct: u32) {
 /// messages the control sends itself meanwhile are not taken for keystrokes.
 unsafe fn edit_call(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let a = app();
-    // The control never narrows its horizontal range when text gets shorter (only
-    // a new layout does), so with that bar in view note the length and the line
-    // count to see if a line may have got narrower: the text shorter, or split.
-    let before = (a.edit_depth == 0 && h == a.edit && a.bars.1)
-        .then(|| (edit_query(WM_GETTEXTLENGTH, 0, 0), edit_query(EM_GETLINECOUNT, 0, 0)));
     a.edit_depth += 1;
     let r = CallWindowProcW(a.edit_proc, h, m, w, l);
     let a = app();
     a.edit_depth -= 1;
     // After WM_NCDESTROY the control is gone.
-    if a.edit_depth == 0 && h == a.edit && m != WM_NCDESTROY {
-        if let Some((len, lines)) = before {
-            if edit_query(WM_GETTEXTLENGTH, 0, 0) < len || edit_query(EM_GETLINECOUNT, 0, 0) > lines {
-                // The layout takes as long as the text is big: after a slow one, wait for a pause in the typing.
-                let a = app();
-                if a.hrange_slow && (a.hrange_pending || SetTimer(a.hwnd, TIMER_HRANGE, 50, null()) != 0) {
-                    a.hrange_pending = true;
-                } else { // no timer to be had: don't leave the range stale
-                    refresh_hrange();
-                }
-            }
-        }
-        let a = app();
-        if scroll_needed() != a.bars { layout(); }
-    }
+    if a.edit_depth == 0 && h == a.edit && m != WM_NCDESTROY && scroll_needed() != a.bars { layout(); }
     r
-}
-
-const TIMER_HRANGE: usize = 1;
-
-/// Make the control lay out again, so that its horizontal range follows the
-/// text (it widens by itself but never narrows), and take the bar away if that
-/// leaves nothing to scroll; the view then jumps back to the left, as in the
-/// newer Notepad. Asks the control directly: no plugin hears it. Notes how long
-/// it took, since that grows with the text (about 20 ms a MB, when the widest line was edited).
-unsafe fn refresh_hrange() {
-    let a = app();
-    KillTimer(a.hwnd, TIMER_HRANGE);
-    a.hrange_pending = false;
-    if !a.bars.1 || !scroll_needed().1 { return; }
-    let t = std::time::Instant::now();
-    let dlu = (logic::TAB_WIDTH * 4) as u32; // as set_tab_stops
-    CallWindowProcW(a.edit_proc, a.edit, EM_SETTABSTOPS, 1, &dlu as *const u32 as isize);
-    InvalidateRect(a.edit, null(), 1); // EM_SETTABSTOPS doesn't redraw
-    let a = app();
-    a.hrange_slow = t.elapsed().as_millis() > 16;
-    if scroll_needed() != a.bars { layout(); }
 }
 
 /// Which scroll bars have something to scroll: (vertical, horizontal).
@@ -1147,8 +1104,6 @@ fn doc_path(i: usize) -> &'static [u16] { let a = app(); if i == a.cur { &a.path
 /// Put the current document away, hidden, leaving its slot's empty state in `App`.
 fn stash_current() {
     plugins::unlock_text();
-    // A range refresh waiting for a pause is for this control, not the next one.
-    if app().hrange_pending { unsafe { refresh_hrange(); } }
     let a = app();
     a.undo.end_group();
     a.undo.seal(); // typing on coming back is a new step
@@ -1783,8 +1738,6 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             DefWindowProcW(h, m, w, l)
         }
         WM_CHECK_FILE => { check_file(); 0 }
-        // Not inside one of the control's own loops (a scroll-bar drag): the timer comes again.
-        WM_TIMER if w == TIMER_HRANGE => { if a.edit_depth == 0 { refresh_hrange(); } 0 }
         WM_SETFOCUS => { if a.edit != 0 { SetFocus(a.edit); } 0 }
         WM_INITMENUPOPUP => { init_menu(); plugins::menu_opening(w as HMENU); 0 }
         WM_COMMAND => {
@@ -1880,7 +1833,7 @@ fn main() {
             edit_depth: 0, plugins: Vec::new(), plugin_files: Vec::new(), in_plugin: false,
             text_lock: 0, text_ptr: null(), text_len: 0, doc_locks: Vec::new(), plugin_status: String::new(), status_title: false,
             caret_block: false, bars: (true, true), disk: None, watcher: None, active: false,
-            minimized: false, recheck: false, loaded_in_plugin: false, hrange_pending: false, hrange_slow: false,
+            minimized: false, recheck: false, loaded_in_plugin: false,
             undo: undo::History::default(), undo_busy: false,
             docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0,
         });

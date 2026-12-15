@@ -36,8 +36,6 @@ extern "system" {
     fn GetWindowRect(h: HWND, r: *mut [i32; 4]) -> i32;
     fn GetClientRect(h: HWND, r: *mut [i32; 4]) -> i32;
     fn GetWindowLongPtrW(h: HWND, i: i32) -> isize;
-    /// SCROLLINFO as cbSize, fMask, nMin, nMax, nPage, nPos, nTrackPos.
-    fn GetScrollInfo(h: HWND, bar: i32, si: *mut [i32; 7]) -> i32;
     fn EnumChildWindows(parent: HWND, cb: unsafe extern "system" fn(HWND, isize) -> i32, l: isize) -> i32;
     fn GetParent(h: HWND) -> HWND;
     fn ShowWindow(h: HWND, cmd: i32) -> i32;
@@ -119,12 +117,6 @@ pub fn submit_file_dialog(dlg: HWND, path: &Path) {
 /// GWL_STYLE of any window (readable across processes).
 pub fn style(h: HWND) -> u32 { unsafe { GetWindowLongPtrW(h, -16) as u32 } }
 pub const WS_HSCROLL: u32 = 0x0010_0000;
-/// The horizontal scroll bar's (range, page, position) of a window, readable across processes.
-pub fn hscroll(h: HWND) -> (i32, i32, i32) {
-    let mut si = [28, 0x17, 0, 0, 0, 0, 0]; // SIF_RANGE | SIF_PAGE | SIF_POS
-    unsafe { GetScrollInfo(h, 0, &mut si) };
-    (si[3] - si[2], si[4], si[5])
-}
 pub fn window_size(h: HWND) -> (i32, i32) { let mut r = [0; 4]; unsafe { GetWindowRect(h, &mut r) }; (r[2] - r[0], r[3] - r[1]) }
 pub fn client_size(h: HWND) -> (i32, i32) { let mut r = [0; 4]; unsafe { GetClientRect(h, &mut r) }; (r[2], r[3]) }
 
