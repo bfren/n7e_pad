@@ -54,7 +54,7 @@ const IDM_DELETE: u16 = 771;
 // n7e pad's own commands (v2), numbered clear of the original's.
 const IDM_OUTDENT: u16 = 1000; // Shift+Tab
 const IDM_REDO: u16 = 1002; // Edit > Redo
-const IDM_CLOSE: u16 = 1003; // File > Close, Ctrl+F4
+const IDM_CLOSE: u16 = n7e_plugin_api::CMD_CLOSE as u16; // File > Close, Ctrl+F4
 const IDM_LASTDOC: u16 = n7e_plugin_api::CMD_LAST_DOC as u16; // Ctrl+Tab
 
 /// n7e pad's own messages to the edit control, which the control itself
