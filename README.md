@@ -49,7 +49,7 @@ If you clone the repository and build the `main` branch, you get the latest v2 f
 
 ### New in v2
 
-- **Vim keys**: Normal, Insert and Visual modes, motions, operators, text objects, registers (`"+` is the Windows clipboard), `.` repeat, search and `:` commands, with a block cursor and the mode shown in the status bar. See [Vim keys](#vim-keys).
+- **Vim keys**: Normal, Insert, Replace and Visual modes, motions, operators, text objects, registers (`"+` is the Windows clipboard), `.` repeat, search and `:` commands, with a block cursor and the mode shown in the status bar. See [Vim keys](#vim-keys).
 - **Plugins**: DLLs dropped into a `plugins` folder next to the exe add features; Vim keys is the first. See [Plugins](#plugins).
 - **Undo and redo** go back up to 10,000 steps and forward again: **Edit > Undo** (Ctrl+Z) and **Edit > Redo** (Ctrl+Y or Ctrl+Shift+Z). Typing comes back a word at a time, a run of Backspaces or Deletes as one step, and every other change (paste, cut, Replace All, Tab on lines) as one step each. Undoing back to the last save clears the `*` in the title, and Word Wrap no longer loses the history.
 - **Several files in one window**: **File > Open** and **File > New** open a document beside the others instead of replacing the one shown, and **File > Close** (Ctrl+F4) closes it. The **Sessions** menu (the `sessions.dll` plugin) lists them, with `*` on those with unsaved changes; choose one to show it, or middle-click it to close it as File > Close would. **Ctrl+Tab** goes back to the last document shown, and pressing it again returns. Each document keeps its own selection, scroll position, zoom and undo history.
@@ -114,7 +114,7 @@ Vim keys are a plugin, `vim.dll`. They are on when `plugins\vim.dll` sits next t
 
 | | Supported |
 |---|---|
-| Modes | Normal, Insert (`i a I A o O`), Visual (`v`), Visual Line (`V`), `Esc` / `Ctrl+[` |
+| Modes | Normal, Insert (`i a I A o O`), Replace (`R`, with a count; Backspace puts back what it overwrote), Visual (`v`), Visual Line (`V`), `Esc` / `Ctrl+[` |
 | Motions | `h j k l`, arrows, `w b e W B E`, `0 ^ $`, `gg G`, `{ }`, `%`, `f F t T ; ,`, `Enter + -`, counts (`3w`) |
 | Operators | `d c y > < g~ gu gU` with any motion or text object, doubled for whole lines (`dd`, `>>`) |
 | Text objects | `iw aw iW aW`, `i" a" i' a'`, `i( a( ib`, `i[ a[`, `i{ a{ iB`, `i< a<` |
@@ -135,7 +135,7 @@ Limits, mostly set by the Windows edit control underneath:
 - Yanks and deletes reach the Windows clipboard only through `"+` or `"*`. In Normal and Insert mode `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Ctrl+Z` keep their Windows meaning. In Visual mode the first three copy, cut or paste over the selection as `"+y`, `"+d` and `"+p` do, `Ctrl+Z` undoes, and each returns to Normal mode. Every Notepad shortcut (`Ctrl+F`, `Ctrl+S`, …) still works.
 - Search and `:s` match plain text, not regular expressions.
 - `:set` has only the on/off options above: no `:set nu!` toggles, `:set nu?` or values such as `tabstop=4`. In a vimrc, a `set` inside an `if` block always runs. There is no `expandtab` either: `>`, `r` followed by Tab, and Tab in Insert mode follow the editor's own `tabs_to_spaces` setting (see [Settings](#settings)), spaces unless it is turned off.
-- No macros, marks, Replace mode or visual block mode. No read-only registers (`".`, `":`, `"/`, `"%`), `:registers` or `Ctrl+R` in Insert mode.
+- No macros, marks or visual block mode. No read-only registers (`".`, `":`, `"/`, `"%`), `:registers` or `Ctrl+R` in Insert mode.
 
 ## Plugins
 

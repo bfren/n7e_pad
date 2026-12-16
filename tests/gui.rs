@@ -1477,6 +1477,33 @@ fn vim_undo_reverts_whole_commands() {
     }
 }
 
+/// `R` overwrites as it types, Backspace puts back what it overwrote, and the
+/// whole replacement is one undo step; a count and `.` repeat it (#67).
+#[test]
+fn vim_replace_mode() {
+    let vim = Install::with_vim("vimreplace");
+    let d = TempDir::new("vimreplacefiles");
+    let start = "abcdef\r\nxyz\r\n";
+    let p = d.file("r.txt", start.as_bytes());
+    let pad = vim.launch(&format!("\"{}\"", p.display()), None);
+    pad.wait_visible();
+    pad.type_text("lRXY\u{8}Z\u{1B}");
+    assert_eq!(pad.text(), "aXZdef\r\nxyz\r\n");
+    assert_eq!(pad.caret(), 2, "one left, on the Z");
+    pad.type_text("u");
+    assert_eq!(pad.text(), start, "one undo step");
+    // At the line's end it appends, and Enter breaks the line in the file's CRLF.
+    pad.type_text("j02RAB\u{1B}");
+    assert_eq!(pad.text(), "abcdef\r\nABAB\r\n");
+    pad.type_text("k0.");
+    assert_eq!(pad.text(), "ABABef\r\nABAB\r\n");
+    pad.type_text("u");
+    assert_eq!(pad.text(), "abcdef\r\nABAB\r\n");
+    pad.type_text("0R1\r2\u{1B}");
+    assert_eq!(pad.text(), "1\r\n2cdef\r\nABAB\r\n");
+    pad.close_discarding();
+}
+
 /// `u` puts the caret back where it was before the command, as Vim does:
 /// after `dd` or `J` on the caret's column, not where the command's edit began (#65).
 #[test]

@@ -157,7 +157,7 @@ fn message(m: u32, w: usize, l: isize) -> Option<isize> {
     match m {
         WM_CHAR => if key(w as u16) { Some(0) } else { None },
         WM_KEYDOWN => {
-            let typing = v.mode == Mode::Insert && v.cmdline.is_none();
+            let typing = matches!(v.mode, Mode::Insert | Mode::Replace) && v.cmdline.is_none();
             if typing { return None; }
             if v.cmdline.is_some() { return Some(0); } // the WM_CHAR that follows carries the key
             if unsafe { GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_CONTROL) < 0 } { return None; }
@@ -219,11 +219,12 @@ fn key(k: u16) -> bool {
         let ctx = Ctx { t, caret: c, nl, page: (h.visible_lines)(h.ctx).max(1), clip: &clipboard };
         st().vim.feed(k, &ctx)
     };
-    // One command, one undo step; an insert keeps its group open until Esc.
-    let group = outer && before != Mode::Insert && !out.effects.is_empty();
+    // One command, one undo step; an insert or a replace keeps its group open until Esc.
+    let typing = |m| matches!(m, Mode::Insert | Mode::Replace);
+    let group = outer && !typing(before) && !out.effects.is_empty();
     if group { (h.undo_group)(h.ctx, true); }
     for e in out.effects { apply(e); }
-    if outer && st().vim.mode != Mode::Insert && (group || before == Mode::Insert) { (h.undo_group)(h.ctx, false); }
+    if outer && !typing(st().vim.mode) && (group || typing(before)) { (h.undo_group)(h.ctx, false); }
     refresh(Some(before));
     !out.pass
 }

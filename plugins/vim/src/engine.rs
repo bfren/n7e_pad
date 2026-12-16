@@ -45,7 +45,7 @@ const MAX_COUNT: usize = 1_000_000;
 const MAX_UNDO: usize = 10_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Mode { Normal, Insert, Visual, VisualLine }
+pub enum Mode { Normal, Insert, Replace, Visual, VisualLine }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scroll { Lines(isize), Center, Top, Bottom }
@@ -165,6 +165,16 @@ pub struct Vim {
     last_change: Vec<u16>,
     pub replaying: bool,
     last_visual: (usize, usize),
+    /// Replace mode (`R`): each typed character's text and the text it took
+    /// the place of, for Backspace to put back.
+    rep: Vec<(Vec<u16>, Vec<u16>)>,
+    /// Where the caret is after the last Replace-mode key; a caret moved
+    /// elsewhere (arrow keys, a click) starts `rep` again.
+    rep_at: usize,
+    /// `R`'s count: the typed text goes in this many times in all.
+    rep_count: usize,
+    /// The first half of a surrogate pair typed in Replace mode.
+    rep_high: u16,
     /// `:set` options, all off to begin with, as in Vim.
     number: bool,
     relative: bool,
@@ -310,6 +320,22 @@ fn columns(c: u32) -> usize {
         | 0x1F680..=0x1F6FF | 0x1F900..=0x1F9FF | 0x1FA70..=0x1FAFF | 0x20000..=0x3FFFD => 2,
         _ => 1,
     }
+}
+/// Where Esc leaves the cursor: one left of the caret, within its line.
+fn esc_caret(t: &[u16], i: usize) -> usize {
+    let i = i.min(t.len());
+    clamp(t, if i > line_start(t, i) { i - 1 } else { i })
+}
+/// The end of what typing `typed` at `p` overwrites in Replace mode: a
+/// character for each one typed, never a line break; a typed line break
+/// overwrites nothing.
+fn overwritten(t: &[u16], mut p: usize, typed: &[u16]) -> usize {
+    let mut i = 0;
+    while i < typed.len() {
+        if !is_nl(typed[i]) && p < t.len() && !is_nl(t[p]) { p = next_char(t, p); }
+        i = next_char(typed, i);
+    }
+    p
 }
 /// Every character of `src` but line breaks replaced by `with` (`r`).
 fn replace_chars(src: &[u16], with: &[u16]) -> Vec<u16> {
@@ -557,6 +583,7 @@ impl Vim {
             regs: vec![Reg::default(); HOLE + 1], unnamed: 0, r: 0, last_find: None, search: Vec::new(), search_fwd: true,
             search_word: false, cmdline: None, cmd_op: None, msg: String::new(), rec: None,
             last_change: Vec::new(), replaying: false, last_visual: (0, 0),
+            rep: Vec::new(), rep_at: 0, rep_count: 1, rep_high: 0,
             number: false, relative: false, ignorecase: false, smartcase: false, expandtab: false,
         }
     }
@@ -619,6 +646,7 @@ impl Vim {
         let label = match self.mode {
             Mode::Normal => "",
             Mode::Insert => "-- INSERT --",
+            Mode::Replace => "-- REPLACE --",
             Mode::Visual => "-- VISUAL --",
             Mode::VisualLine => "-- VISUAL LINE --",
         };
@@ -674,10 +702,7 @@ impl Vim {
                         r.push(ESC);
                         if !self.replaying { self.last_change = r; }
                     }
-                    let t = c.t;
-                    let i = c.caret.min(t.len());
-                    let p = if i > line_start(t, i) { i - 1 } else { i };
-                    let p = clamp(t, p);
+                    let p = esc_caret(c.t, c.caret);
                     out.effects.push(Effect::Select(p, p));
                 } else if k >= 0xF700 && k <= K_END {
                     // Arrow keys arrive here only when the host maps them; let the control move.
@@ -687,6 +712,7 @@ impl Vim {
                     out.pass = true;
                 }
             }
+            Mode::Replace => self.replace_key(k, c, &mut out),
             _ => {
                 self.msg.clear();
                 // Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+Z keep their Windows meaning. Normal
@@ -718,13 +744,78 @@ impl Vim {
                     None => self.keys = keys, // incomplete: keep collecting
                     Some(change) => {
                         if change && !self.replaying {
-                            if self.mode == Mode::Insert { self.rec = Some(keys); } else { self.last_change = keys; }
+                            if matches!(self.mode, Mode::Insert | Mode::Replace) { self.rec = Some(keys); } else { self.last_change = keys; }
                         }
                     }
                 }
             }
         }
         out
+    }
+
+    // ------------------------------------------------------------ Replace mode
+
+    /// One key in Replace mode (`R`): a typed character takes the place of the
+    /// one under the cursor, or is added at a line's end; Enter adds a line
+    /// break; Backspace puts back what the last one took the place of.
+    fn replace_key(&mut self, k: u16, c: &Ctx, out: &mut Out) {
+        let t = c.t;
+        let p = c.caret.min(t.len());
+        if p != self.rep_at { self.rep.clear(); }
+        // Arrow keys arrive here only when the host maps them; let the control move.
+        if (0xF700..=K_END).contains(&k) { out.pass = true; return; }
+        if let Some(r) = self.rec.as_mut() { r.push(k); }
+        if k == ESC {
+            self.mode = Mode::Normal;
+            if let Some(r) = self.rec.take() { if !self.replaying { self.last_change = r; } }
+            let typed: Vec<u16> = self.rep.drain(..).flat_map(|(n, _)| n).collect();
+            let n = self.rep_count - 1;
+            let mut more = Vec::new();
+            if n == 0 || typed.is_empty() || typed.len().checked_mul(n).map_or(true, |x| more.try_reserve_exact(x).is_err()) {
+                if n > 0 && !typed.is_empty() { self.msg = "E342: Out of memory!".into(); }
+                let q = esc_caret(t, p);
+                out.effects.push(Effect::Select(q, q));
+                return;
+            }
+            // `3Rab<Esc>`: the typed text twice more, overwriting as it goes.
+            for _ in 0..n { more.extend_from_slice(&typed); }
+            let e = overwritten(t, p, &more);
+            // One left of the end, unless the text ends in a line break.
+            let q = if is_nl(more[more.len() - 1]) { p + more.len() } else { p + prev_char(&more, more.len()) };
+            out.effects.push(Effect::Edit(p, e, more));
+            out.effects.push(Effect::Select(q, q));
+            return;
+        }
+        let hi = core::mem::take(&mut self.rep_high);
+        let typed = match k {
+            BS => {
+                let s = match self.rep.pop() {
+                    Some((typed, orig)) if p >= typed.len() && t[p - typed.len()..p] == typed[..] => {
+                        let s = p - typed.len();
+                        out.effects.push(Effect::Edit(s, p, orig));
+                        s
+                    }
+                    // Over text from before `R` (or changed since): only move left.
+                    _ => { self.rep.clear(); if p > line_start(t, p) { prev_char(t, p) } else { p } }
+                };
+                out.effects.push(Effect::Select(s, s));
+                self.rep_at = s;
+                return;
+            }
+            CR => c.nl.to_vec(),
+            TAB if self.expandtab => vec![SP; spaces_to_tab_stop(t, p)],
+            _ if is_high(k) => { self.rep_high = k; return; }
+            _ if is_low(k) => if hi != 0 { vec![hi, k] } else { return },
+            // Other control keys (Ctrl+V, Ctrl+Z, ...) do nothing here.
+            _ if (k < SP && k != TAB) || k == 0x7F => return,
+            _ => vec![k],
+        };
+        let e = overwritten(t, p, &typed);
+        let q = p + typed.len();
+        self.rep.push((typed.clone(), t[p..e].to_vec()));
+        out.effects.push(Effect::Edit(p, e, typed));
+        out.effects.push(Effect::Select(q, q));
+        self.rep_at = q;
     }
 
     // ------------------------------------------------------------ Normal mode
@@ -839,6 +930,14 @@ impl Vim {
             b'a' => { self.mode = Mode::Insert; sel(out, if cur < le { next_char(t, cur) } else { cur }); }
             b'I' => { self.mode = Mode::Insert; let p = first_nonblank(t, cur); sel(out, if p < le && is_blank(t[p]) { le } else { p }); }
             b'A' => { self.mode = Mode::Insert; sel(out, le); }
+            b'R' => {
+                self.mode = Mode::Replace;
+                self.rep.clear();
+                self.rep_count = n;
+                self.rep_at = cur;
+                self.rep_high = 0;
+                sel(out, cur);
+            }
             b'o' => {
                 self.mode = Mode::Insert;
                 out.effects.push(Effect::Edit(le, le, c.nl.to_vec()));
@@ -1924,6 +2023,39 @@ mod tests {
         assert_eq!(run("aaaa", "x2.").text(), "a");
     }
 
+    #[test] fn replace_mode() {
+        let mut b = run("abcdef", "lR");
+        assert_eq!((b.v.mode, b.v.status().as_str()), (Mode::Replace, "-- REPLACE --"));
+        b.keys("xy<Esc>");
+        assert_eq!((b.text().as_str(), b.at(), b.v.mode), ("axydef", 2, Mode::Normal));
+        // Past the line's end it appends, and never takes a line break.
+        let b = run("ab\ncd", "lRxyz<Esc>");
+        assert_eq!((b.text().as_str(), b.at()), ("axyz\ncd", 3));
+        // Enter adds a line break; what follows overwrites the rest of the line.
+        let b = run("abcd", "lR<CR>x<Esc>");
+        assert_eq!((b.text().as_str(), b.at()), ("a\nxcd", 2));
+        // Backspace puts back what was overwritten, then only moves left.
+        let b = run("abcd", "lRxy<BS><BS><BS><Esc>");
+        assert_eq!((b.text().as_str(), b.at()), ("abcd", 0));
+        assert_eq!(run("ab", "Rxyz<BS><Esc>").text(), "xy");
+        assert_eq!(run("ab", "R<CR><BS><Esc>").text(), "ab");
+        // A count types the text again, overwriting as it goes.
+        let b = run("abcdefgh", "3Rab<Esc>");
+        assert_eq!((b.text().as_str(), b.at()), ("abababgh", 5));
+        assert_eq!(run("abc\nd", "2Rxy<Esc>").text(), "xyxy\nd");
+        // `.` repeats it, count and all.
+        assert_eq!(run("abcd efgh", "Rxy<Esc>w.").text(), "xycd xygh");
+        assert_eq!(run("abcdefgh ijklmnop", "2Rx<Esc>w.").text(), "xxcdefgh xxklmnop");
+        // A surrogate pair is one character, both typed and overwritten.
+        assert_eq!(run("😁b", "R😀<Esc>").text(), "😀b");
+        assert_eq!(run("😁b", "R😀<BS><Esc>").text(), "😁b");
+        // Tab with expandtab: spaces to the next stop, each overwriting a character.
+        let mut b = Buf::new("abcdef");
+        b.v.expandtab = true;
+        b.keys("lR\t<Esc>");
+        assert_eq!(b.text(), "a   ef");
+    }
+
     #[test] fn visual() {
         assert_eq!(run("hello world", "vlld").text(), "lo world");
         assert_eq!(run("hello world", "wvey0P").text(), "worldhello world");
@@ -2204,7 +2336,7 @@ mod tests {
         const KEYS: &[&str] = &[
             "h", "j", "k", "l", "w", "b", "e", "W", "B", "E", "0", "^", "$", "G", "gg", "f", "t", "F", "T", ";", ",", "%",
             "{", "}", "+", "-", "n", "N", "*", "#", "i", "a", "I", "A", "o", "O", "x", "X", "s", "S", "D", "C", "Y", "p",
-            "P", "J", "~", "r", "u", ".", "v", "V", "d", "c", "y", ">", "<", "g~", "gu", "gU", "zz", "zt", "iw", "aw", "\t",
+            "P", "J", "~", "r", "R", "u", ".", "v", "V", "d", "c", "y", ">", "<", "g~", "gu", "gU", "zz", "zt", "iw", "aw", "\t",
             "i(", "a)", "i\"", "2", "3", "😀", "😁", "ß", "\u{1B}", "\u{1B}", "\r", "\u{8}", "\u{4}", "\u{15}", "\u{2}",
             "\u{12}", "\u{3}", "\u{16}", "\u{18}", "\u{1A}", "\u{F700}", "\u{F701}", "\u{F703}", "\u{F705}", "/a\r", "?b\r", "/😁\r", ":s/a/b/g\r",
             ":%s/b/😀/\r", ":2,3d\r", ":$\r", ":.+1y\r", ":set wrap\r", ":set ic\r", ":set scs\r", ":set noic\r", "/A\r", ":w\r", ":q\r", ":bogus\r",
