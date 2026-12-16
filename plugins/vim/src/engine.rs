@@ -761,6 +761,7 @@ impl Vim {
     fn replace_key(&mut self, k: u16, c: &Ctx, out: &mut Out) {
         let t = c.t;
         let p = c.caret.min(t.len());
+        // shortcut: a moved caret also drops the text a count repeats (Vim keeps it); keep it apart from `rep` if anyone misses it.
         if p != self.rep_at { self.rep.clear(); }
         // Arrow keys arrive here only when the host maps them; let the control move.
         if (0xF700..=K_END).contains(&k) { out.pass = true; return; }
@@ -2043,6 +2044,10 @@ mod tests {
         let b = run("abcdefgh", "3Rab<Esc>");
         assert_eq!((b.text().as_str(), b.at()), ("abababgh", 5));
         assert_eq!(run("abc\nd", "2Rxy<Esc>").text(), "xyxy\nd");
+        // A typed line break is repeated too, and Backspace takes it out again.
+        let b = run("abcdef", "2Rx<CR><Esc>");
+        assert_eq!((b.text().as_str(), b.at()), ("x\nx\ncdef", 4));
+        assert_eq!(run("abcd", "lRx<CR>y<BS><BS><BS><Esc>").text(), "abcd");
         // `.` repeats it, count and all.
         assert_eq!(run("abcd efgh", "Rxy<Esc>w.").text(), "xycd xygh");
         assert_eq!(run("abcdefgh ijklmnop", "2Rx<Esc>w.").text(), "xxcdefgh xxklmnop");
