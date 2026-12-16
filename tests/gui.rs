@@ -266,7 +266,7 @@ fn saving_over_a_change_made_elsewhere_asks_first() {
     let p = d.file("c.txt", b"mine");
     let pad = Pad::open(&p);
     pad.wait_visible();
-    pad.deactivate(); // no watcher: only the save can notice
+    pad.hold_file_checks(); // only the save can notice
     pad.caret_to_end();
     pad.type_text("!");
     std::fs::write(&p, b"theirs").unwrap();
@@ -1418,7 +1418,7 @@ fn vim_saving_over_a_change_made_elsewhere_asks_first() {
     let p = d.file("v.txt", b"mine\r\n");
     let mut pad = vim.launch(&format!("\"{}\"", p.display()), None);
     pad.wait_visible();
-    pad.deactivate(); // no watcher: only the save can notice
+    pad.hold_file_checks(); // only the save can notice
     std::fs::write(&p, b"theirs\r\n").unwrap();
     pad.type_text(":wq");
     post(pad.edit(), WM_CHAR, '\r' as usize, 1); // the box would block a sent key
@@ -1443,7 +1443,7 @@ fn vim_hears_of_a_reload_during_its_own_save() {
     let p = d.file("v.txt", b"abcdefgh\r\nab\r\nabcdefgh\r\n");
     let pad = vim.launch(&format!("\"{}\"", p.display()), None);
     pad.wait_visible();
-    pad.deactivate(); // no watcher: only the save can notice
+    pad.hold_file_checks(); // only the save can notice
     pad.type_text("5lj"); // column 5, down to "ab": on its last character, still aiming for column 5
     assert_eq!(pad.caret(), 11);
     std::fs::write(&p, b"ABCDEFGH\r\nAB\r\nABCDEFGH\r\nmore\r\n").unwrap();

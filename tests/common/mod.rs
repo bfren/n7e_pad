@@ -41,6 +41,7 @@ extern "system" {
     fn ShowWindow(h: HWND, cmd: i32) -> i32;
     /// WINDOWINFO as 15 u32s: cbSize, two RECTs, styles, then dwWindowStatus at 11.
     fn GetWindowInfo(h: HWND, wi: *mut [u32; 15]) -> i32;
+    fn EnableWindow(h: HWND, enable: i32) -> i32;
 }
 
 fn class_of(h: HWND) -> String {
@@ -474,6 +475,15 @@ impl Pad {
         send(self.hwnd, WM_ACTIVATE, 1, 0); // WA_ACTIVE
     }
     pub fn deactivate(&self) { send(self.hwnd, WM_ACTIVATEAPP, 0, 0); }
+
+    /// Leave a change on disk for Save alone to notice. Deactivating isn't
+    /// enough: another test's window closing can hand the real foreground
+    /// back, and the watcher then asks first. A disabled window (as under a
+    /// modal dialog) puts the watcher's question off, but Save still asks.
+    pub fn hold_file_checks(&self) {
+        self.deactivate();
+        unsafe { EnableWindow(self.hwnd, 0) };
+    }
 
     pub fn show(&self, cmd: i32) { unsafe { ShowWindow(self.hwnd, cmd) }; }
 
