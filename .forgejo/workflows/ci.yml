@@ -1,0 +1,45 @@
+# Build and test on every push to main and every pull request (Forgejo).
+# Forgejo reads .forgejo/workflows instead of .github/workflows, so this is its copy
+# of .github/workflows/ci.yml; the build and test steps are shared in tools/ci.ps1.
+# The two differ only in the artifact upload: v4 and later refuse any server but
+# github.com, so Forgejo uses v3, which GitHub refuses. Docs-only changes are skipped.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'LICENSE*']
+  pull_request:
+    paths-ignore: ['**.md', 'LICENSE*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test (windows-gnu)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and test
+        shell: pwsh
+        run: ./tools/ci.ps1
+
+      - name: Upload build
+        uses: actions/upload-artifact@v3
+        with:
+          name: n7e_pad-${{ github.sha }}
+          path: |
+            target/release/n7e_pad.exe
+            target/release/vim.dll
+            target/release/lines.dll
+            target/release/move_lines.dll
+            target/release/sessions.dll
+          retention-days: 14
