@@ -1236,6 +1236,42 @@ fn regex_mode_replaces_with_groups() {
     pad.close_discarding();
 }
 
+/// Wrap around and empty matches: Find Next on `$` goes from line end to
+/// line end and wraps to the first, Find Previous wraps to the very end, and
+/// Replace on the empty match at the caret inserts there, then moves on.
+#[test]
+fn regex_mode_wraps_and_moves_past_empty_matches() {
+    let inst = Install::new("regexwrap", &[regex_dll()]);
+    let key = new_key();
+    config_set(&key, "find_wrap_around", "true");
+    let pad = inst.launch("", Some(&key));
+    pad.wait_visible();
+    set_text(pad.edit(), "ab\r\ncd");
+    pad.set_sel(0, 0);
+    let dlg = regex_dialog(&pad, false, "$");
+    pad.press(dlg, IDOK);
+    wait_for("the first line's end", || (pad.sel() == (2, 2)).then_some(()));
+    close_dialog(&pad, dlg, "Find");
+    pad.command(IDM_FINDNEXT);
+    assert_eq!(pad.sel(), (6, 6), "on, not stuck");
+    pad.command(IDM_FINDNEXT);
+    assert_eq!(pad.sel(), (2, 2), "wrapped to the top");
+    pad.command(IDM_FINDPREV);
+    assert_eq!(pad.sel(), (6, 6), "wrapped to the very end");
+    pad.command(IDM_FINDPREV);
+    assert_eq!(pad.sel(), (2, 2));
+
+    pad.set_sel(0, 0);
+    let dlg = regex_dialog(&pad, true, "^");
+    set_text(dlg_item(dlg, REPLACE_EDIT), "> ");
+    pad.press(dlg, REPLACE_ONE);
+    wait_for("replaced", || (pad.text() == "> ab\r\ncd").then_some(()));
+    assert_eq!(pad.sel(), (6, 6), "the next line's start");
+    close_dialog(&pad, dlg, "Replace");
+    pad.close_discarding();
+    config_delete(&key);
+}
+
 #[test]
 fn go_to_line() {
     let d = TempDir::new("goto");

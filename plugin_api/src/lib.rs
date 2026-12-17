@@ -330,7 +330,8 @@ pub struct FindQuery {
     /// the match with `FIND_REPLACE`.
     pub replacement: Utf16,
     /// Down: find the first match starting at or after `from`. Up: the last
-    /// one starting before it.
+    /// one starting before it; `from` is `text.len + 1` when Find Previous
+    /// wraps round from the bottom, so an (empty) match at the very end counts.
     pub from: usize,
 }
 

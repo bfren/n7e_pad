@@ -189,6 +189,11 @@ fn find_back_takes_matches_in_order_from_a_line_start() {
     assert_eq!(re.find_back(&w("ab"), 2, 2).map(|m| (m[0], m[1])), Some((1, 1)));
     assert_eq!(re.find_back(&w("ab"), 1, 2).map(|m| (m[0], m[1])), Some((0, 0)));
     assert_eq!(re.find_back(&w("axx"), 3, 2).map(|m| (m[0], m[1])), Some((1, 3)));
+    // Past the end, as Find Previous wraps round: a match at the end counts.
+    let mut re = Regex::new(&w("$"), false).unwrap();
+    assert_eq!(re.find_back(&w("abc"), 3, 2), None);
+    assert_eq!(re.find_back(&w("abc"), 4, 2).map(|m| (m[0], m[1])), Some((3, 3)));
+    assert_eq!(re.find_back(&w(""), 1, 2).map(|m| (m[0], m[1])), Some((0, 0)));
 }
 
 #[test]
@@ -230,6 +235,20 @@ fn pathological_patterns_stay_linear() {
         assert!(start.elapsed().as_secs() < 20, "{p} took {:?}", start.elapsed());
     }
     assert_eq!(find("(a?){30}a{30}", &"a".repeat(30), 0), Some((0, 30)));
+}
+
+/// Compiling is bounded too: nested counts over a body that compiles to
+/// nothing would take 10^12 steps, and copies of one class would each be
+/// tried on all 65,536 units (the review of PR 71).
+#[test]
+fn pathological_patterns_compile_fast() {
+    for p in ["(?:(?:(?:(?:){1000}){1000}){1000}){1000}", "(?:(?:(?:(?:^){1000}){1000}){1000}){1000}", "(?:[a-z]?){1000}b", "(?:(?:\\b|){1000}){1000}x"] {
+        let start = std::time::Instant::now();
+        let _ = Regex::new(&w(p), true);
+        assert!(start.elapsed().as_secs() < 5, "{p} took {:?}", start.elapsed());
+    }
+    assert_eq!(find("(?:(?:(?:){1000}){1000}){1000}x", "ax", 0), Some((1, 2)));
+    assert_eq!(find("(?:[a-z]?){5}b", "Abcb", 0), Some((1, 4)), "A is no letter a to z with Match case");
 }
 
 #[test]
@@ -561,7 +580,7 @@ fn fuzz_against_a_backtracking_matcher() {
                 i = m[1];
                 ms.push(m);
             }
-            for from in 0..=t.len() {
+            for from in 0..=t.len() + 1 {
                 let want = ms.iter().rev().find(|m| m[0] < from).cloned();
                 assert_eq!(re.find_back(&t, from, slots), want, "{}, back from {from}", show());
             }
@@ -586,7 +605,7 @@ fn fuzz_any_pattern_is_safe() {
             let Ok(mut re) = Regex::new(&w(&p), icase) else { continue };
             let slots = re.slots();
             for from in 0..=t.len() {
-                for m in [re.find(&t, from, from > 0, slots), re.find_back(&t, from, slots)].into_iter().flatten() {
+                for m in [re.find(&t, from, from > 0, slots), re.find_back(&t, from + 1, slots)].into_iter().flatten() {
                     assert!(m[0] <= m[1] && m[1] <= t.len(), "case {case}: {p:?} gave {m:?}");
                     let mut out = Vec::new();
                     expand(&w("$0$1$2$$"), &t, &m, &mut out);

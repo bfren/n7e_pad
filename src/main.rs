@@ -1407,7 +1407,7 @@ fn mode_find_next(m: usize, t: &[u16], p: &[u16], s: usize, e: usize, down: bool
     -> Result<Option<(usize, usize, bool)>, String> {
     use n7e_plugin_api::{FIND_DOWN, FIND_MATCH_CASE, FIND_NOT_EMPTY};
     let flags = if down { FIND_DOWN } else { 0 } | if case { FIND_MATCH_CASE } else { 0 };
-    let tries = [(if down { e } else { s }, flags | if down { FIND_NOT_EMPTY } else { 0 }), (if down { 0 } else { t.len() }, flags)];
+    let tries = [(if down { e } else { s }, flags | if down { FIND_NOT_EMPTY } else { 0 }), (if down { 0 } else { t.len() + 1 }, flags)]; // + 1: a match at the very end counts
     for (n, &(from, f)) in tries.iter().enumerate().take(if wrap { 2 } else { 1 }) {
         match plugins::find(m, t, p, &[], from, f) {
             plugins::Found::At(i, j, _) => return Ok(Some((i, j, n == 1))),

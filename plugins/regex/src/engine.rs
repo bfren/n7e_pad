@@ -534,7 +534,14 @@ impl Compiler {
                 for j in jumps { self.insts[j] = Inst::Jmp(end); }
             }
             &Node::Repeat { ref node, min, max, greedy } => {
-                for _ in 0..min { self.emit(node)?; }
+                for _ in 0..min {
+                    let before = self.insts.len();
+                    self.emit(node)?;
+                    // A body that compiles to nothing does every time: copying it
+                    // again costs time only (`(?:(?:){1000}){1000}`…), and MAX_INSTS
+                    // can't see it.
+                    if self.insts.len() == before { break; }
+                }
                 match max {
                     // L: Split(body, end) body Jmp(L) end:
                     None => {
@@ -588,6 +595,10 @@ fn first_units(prog: &Prog) -> Option<Box<[u64]>> {
             Inst::Save(_) | Inst::Look(_) => todo.push(pc + 1),
             Inst::Match | Inst::Any => return None,
             Inst::Class(k) if prog.classes[k].negated => return None,
+            // Each is tried on all 65,536 units, so copies (`(?:[a-z]?){1000}b`) count once.
+            _ if starts.iter().any(|&q| same_test(prog, q, pc)) => {}
+            // That many tests let most units through anyway.
+            _ if starts.len() == 64 => return None,
             _ => starts.push(pc),
         }
     }
@@ -599,6 +610,14 @@ fn first_units(prog: &Prog) -> Option<Box<[u64]>> {
         }
     }
     Some(bits)
+}
+
+/// Do the instructions at `a` and `b` consume the same characters?
+fn same_test(prog: &Prog, a: usize, b: usize) -> bool {
+    match (prog.insts[a], prog.insts[b]) {
+        (Inst::Class(x), Inst::Class(y)) => prog.classes[x] == prog.classes[y],
+        (x, y) => x == y,
+    }
 }
 
 // ---------------------------------------------------------------- matching
@@ -817,8 +836,11 @@ impl Regex {
     /// double in size, so a pattern that reads to the end of the text from
     /// every position (`[\s\S]*x`) still costs about log(size) passes, not
     /// one per line.
+    ///
+    /// `from` past the end (`t.len() + 1`) includes a match at the end, as
+    /// Find Previous wrapping round from the bottom needs.
     pub fn find_back(&mut self, t: &[u16], from: usize, n: usize) -> Option<Vec<usize>> {
-        let mut hi = from.min(t.len());
+        let mut hi = from.min(t.len() + 1);
         let mut size = 1;
         while hi > 0 {
             let lo = line_start(t, hi.saturating_sub(size));
@@ -829,6 +851,7 @@ impl Regex {
                 let after = last.as_ref().map_or(NONE, |l| l[1]);
                 if m[0] == m[1] && m[0] == after {
                     // An empty match where the last ended: on from the next character.
+                    if m[0] == t.len() { break; }
                     pos = m[0] + decode(t, m[0]).1;
                     continue;
                 }
