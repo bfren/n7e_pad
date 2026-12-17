@@ -89,8 +89,24 @@ jobs:
         # Informational: the runner's timings are noisy, so this never fails.
         run: ./tools/bench.ps1 -Exe target/release/n7e_pad.exe -Runs 15
 
+      # upload-artifact v4+ refuses any server but github.com (GHESNotSupportedError),
+      # so Forgejo gets v3, which its artifact API supports. Keep the two `with:` in step.
       - name: Upload build
+        if: github.server_url == 'https://github.com'
         uses: actions/upload-artifact@v7
+        with:
+          name: n7e_pad-${{ github.sha }}
+          path: |
+            target/release/n7e_pad.exe
+            target/release/vim.dll
+            target/release/lines.dll
+            target/release/move_lines.dll
+            target/release/sessions.dll
+          retention-days: 14
+
+      - name: Upload build (Forgejo)
+        if: github.server_url != 'https://github.com'
+        uses: actions/upload-artifact@v3
         with:
           name: n7e_pad-${{ github.sha }}
           path: |
