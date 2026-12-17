@@ -135,7 +135,7 @@ Limits, mostly set by the Windows edit control underneath:
 - `u` undoes one command at a time, as Vim does (an insert and its typing count as one), and `Ctrl+R` redoes. The history is the editor's, so Edit > Undo and Redo and `Ctrl+Z` step through the same changes. It has no branches (`g-`, `:undolist`).
 - Yanks and deletes reach the Windows clipboard only through `"+` or `"*`. In Normal and Insert mode `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Ctrl+Z` keep their Windows meaning. In Visual mode the first three copy, cut or paste over the selection as `"+y`, `"+d` and `"+p` do, `Ctrl+Z` undoes, and each returns to Normal mode. In Replace mode (`R`) the four do nothing. Every Notepad shortcut (`Ctrl+F`, `Ctrl+S`, …) still works.
 - Search and `:s` match plain text, not regular expressions.
-- `:set` has only the on/off options above: no `:set nu!` toggles, `:set nu?` or values such as `tabstop=4`. In a vimrc, a `set` inside an `if` block always runs. There is no `expandtab` either: `>`, `r` followed by Tab, and Tab in Insert mode follow the editor's own `tabs_to_spaces` setting (see [Settings](#settings)), spaces unless it is turned off.
+- `:set` has only the on/off options above: no `:set nu!` toggles, `:set nu?` or values such as `tabstop=4`. In a vimrc, a `set` inside an `if` block always runs. There is no `expandtab` either: `>`, `r` followed by Tab (outside Visual mode, where it always writes tabs, as in Vim), and Tab in Insert mode follow the editor's own `tabs_to_spaces` setting (see [Settings](#settings)), spaces unless it is turned off.
 - No macros, marks or visual block mode. No read-only registers (`".`, `":`, `"/`, `"%`), `:registers` or `Ctrl+R` in Insert mode.
 
 ## Plugins
