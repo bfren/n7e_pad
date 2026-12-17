@@ -173,6 +173,7 @@ pub const EM_CANREDO: u32 = 0x0455;
 pub const EM_POSFROMCHAR: u32 = 0x00D6;
 pub const EM_GETCARETINDEX: u32 = 0x1512;
 pub const BM_GETCHECK: u32 = 0x00F0;
+pub const BM_SETCHECK: u32 = 0x00F1;
 pub const EM_LINESCROLL: u32 = 0x00B6;
 pub const EM_GETFIRSTVISIBLELINE: u32 = 0x00CE;
 pub const DM_GETDEFID: u32 = 0x0400;
@@ -618,7 +619,7 @@ pub fn plugin_build_dir() -> &'static Path {
         let release = !cfg!(debug_assertions);
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let mut cmd = Command::new(cargo);
-        cmd.args(["build", "--locked", "-p", "n7e_vim", "-p", "n7e_lines", "-p", "n7e_move_lines", "-p", "n7e_sessions", "-p", "n7e_testplug", "--manifest-path"])
+        cmd.args(["build", "--locked", "-p", "n7e_vim", "-p", "n7e_lines", "-p", "n7e_move_lines", "-p", "n7e_regex", "-p", "n7e_sessions", "-p", "n7e_testplug", "--manifest-path"])
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
             .arg("--target-dir").arg(&target);
         if release { cmd.arg("--release"); }

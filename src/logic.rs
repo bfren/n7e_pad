@@ -92,6 +92,26 @@ pub fn replace_all(t: &[u16], p: &[u16], r: &[u16], fold: Option<&[u16]>) -> Opt
     Some((out, n))
 }
 
+/// Replace All with a plugin's search mode: `next(from, not_empty)` gives the
+/// first match starting at or after `from` and its replacement, `not_empty`
+/// asking it to skip an empty match at `from` (where the last one ended).
+/// Matches are taken left to right. Returns as `replace_all` does. `next`
+/// must give `from <= start <= end <= t.len()`, and no empty match at `from`
+/// when told so, or this may slice out of range or not end.
+pub fn replace_matches(t: &[u16], mut next: impl FnMut(usize, bool) -> Option<(usize, usize, Vec<u16>)>) -> Option<(Vec<u16>, usize)> {
+    let mut out: Vec<u16> = Vec::with_capacity(t.len() + 1);
+    let (mut i, mut n) = (0, 0);
+    while let Some((s, e, r)) = next(i, n > 0) {
+        out.extend_from_slice(&t[i..s]);
+        out.extend_from_slice(&r);
+        i = e;
+        n += 1;
+    }
+    if n == 0 { return None; }
+    out.extend_from_slice(&t[i..]);
+    Some((out, n))
+}
+
 /// The text to pre-fill the Find box with: a selection shorter than 128
 /// characters that doesn't span lines, like the original.
 pub fn find_seed(sel: &[u16]) -> Option<&[u16]> {

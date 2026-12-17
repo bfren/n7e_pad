@@ -23,6 +23,8 @@ const API: PluginApi = PluginApi {
     on_command: None,
     on_menu: None,
     on_closing: None,
+    find_label: Utf8::EMPTY,
+    find: None,
 };
 static GOOD: PluginApi = API;
 static OLD: PluginApi = PluginApi { version: API_VERSION + 1000, ..API };

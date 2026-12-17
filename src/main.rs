@@ -67,6 +67,8 @@ pub const EM_CANREDO: u32 = WM_USER + 85;
 
 const ID_EDIT: isize = 15; // same control id as the original (0xf)
 const ID_STATUS: isize = 16;
+/// The check box a plugin's search mode adds to the Find dialogs, clear of comdlg32's ids.
+const ID_FIND_MODE: i32 = 0x7E00;
 
 /// Posted by the watcher, or once what put a check off is over: has another
 /// program changed the file?
@@ -1366,10 +1368,16 @@ fn search(down: bool) -> bool {
     if p.is_empty() { open_find(false); return false; }
     let (case, wrap) = (a.s.match_case, a.s.wrap_around);
     let (s, e) = get_sel();
-    let found = with_text(|t| logic::find_next(t, &p, s, e, down, wrap, fold(case)));
+    let found = match search_mode() {
+        Some(m) => match with_text(|t| mode_find_next(m, t, &p, s, e, down, wrap, case)) {
+            Ok(f) => f,
+            Err(why) => { bad_pattern(&why); return false; }
+        },
+        None => with_text(|t| logic::find_next(t, &p, s, e, down, wrap, fold(case))).map(|(i, w)| (i, i + p.len(), w)),
+    };
     match found {
-        Some((i, wrapped)) => {
-            set_sel(i, i + p.len());
+        Some((i, j, wrapped)) => {
+            set_sel(i, j);
             find_status(match (wrapped, down) {
                 (false, _) => "",
                 (true, true) => " Found next from the top",
@@ -1383,6 +1391,90 @@ fn search(down: bool) -> bool {
             false
         }
     }
+}
+
+/// The plugin whose search mode Find and Replace use: one offers it and its
+/// box is ticked.
+fn search_mode() -> Option<usize> {
+    if app().s.find_mode { plugins::find_mode().map(|(i, _)| i) } else { None }
+}
+
+/// Find Next / Find Previous in plugin `m`'s search mode, as
+/// `logic::find_next` but giving the match's end too, or the plugin's
+/// complaint about the pattern. Down never stops on an empty match at the
+/// caret, so Find Next always moves on.
+fn mode_find_next(m: usize, t: &[u16], p: &[u16], s: usize, e: usize, down: bool, wrap: bool, case: bool)
+    -> Result<Option<(usize, usize, bool)>, String> {
+    use n7e_plugin_api::{FIND_DOWN, FIND_MATCH_CASE, FIND_NOT_EMPTY};
+    let flags = if down { FIND_DOWN } else { 0 } | if case { FIND_MATCH_CASE } else { 0 };
+    let tries = [(if down { e } else { s }, flags | if down { FIND_NOT_EMPTY } else { 0 }), (if down { 0 } else { t.len() }, flags)];
+    for (n, &(from, f)) in tries.iter().enumerate().take(if wrap { 2 } else { 1 }) {
+        match plugins::find(m, t, p, &[], from, f) {
+            plugins::Found::At(i, j, _) => return Ok(Some((i, j, n == 1))),
+            plugins::Found::Bad(why) => return Err(why),
+            plugins::Found::No => {}
+        }
+    }
+    Ok(None)
+}
+
+fn bad_pattern(why: &str) {
+    let a = app();
+    msgbox(if a.find_dlg != 0 { a.find_dlg } else { a.hwnd }, why, MB_OK | MB_ICONWARNING);
+}
+
+/// The Find dialogs' hook, set only when a plugin offers a search mode: adds
+/// its check box and keeps `find_mode` as the box is ticked.
+unsafe extern "system" fn find_hook(dlg: HWND, m: u32, w: WPARAM, _: LPARAM) -> usize {
+    match m {
+        WM_INITDIALOG => {
+            if let Some((_, label)) = plugins::find_mode() { add_mode_box(dlg, label, app().s.find_mode); }
+            1
+        }
+        WM_COMMAND if w & 0xFFFF == ID_FIND_MODE as usize => {
+            app().s.find_mode = send(GetDlgItem(dlg, ID_FIND_MODE), BM_GETCHECK, 0, 0) == 1;
+            0
+        }
+        _ => 0,
+    }
+}
+
+/// Put a check box labelled `label` (UTF-8, `&` marking its access key) under
+/// the dialog's lowest check box, as far below it as that one is below the
+/// one before, and after it in the Tab order; the dialog grows to fit.
+unsafe fn add_mode_box(dlg: HWND, label: &[u8], checked: bool) {
+    // Visible by style: the dialog itself isn't shown yet.
+    let (mut boxes, mut bottom) = (Vec::new(), 0);
+    let mut c = GetWindow(dlg, GW_CHILD);
+    while c != 0 {
+        let style = GetWindowLongPtrW(c, GWL_STYLE) as u32;
+        if style & WS_VISIBLE != 0 {
+            let mut r: RECT = core::mem::zeroed();
+            GetWindowRect(c, &mut r);
+            MapWindowPoints(0, dlg, &mut r as *mut RECT as *mut POINT, 2);
+            bottom = bottom.max(r.bottom);
+            let check = matches!(style & 0xF, 2 | BS_AUTOCHECKBOX); // BS_CHECKBOX, BS_AUTOCHECKBOX
+            if check && send(c, WM_GETDLGCODE, 0, 0) & DLGC_BUTTON != 0 { boxes.push((r, c)); }
+        }
+        c = GetWindow(c, GW_HWNDNEXT);
+    }
+    boxes.sort_by_key(|b| b.0.top);
+    let Some(&(last, after)) = boxes.last() else { return };
+    let height = last.bottom - last.top;
+    let step = if boxes.len() > 1 { last.top - boxes[boxes.len() - 2].0.top } else { height * 3 / 2 };
+    let width = boxes.iter().map(|b| b.0.right - b.0.left).max().unwrap_or(0);
+    let text = wide(&String::from_utf8_lossy(label));
+    let b = CreateWindowExW(0, wz!("Button"), text.as_ptr(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+                            last.left, last.top + step, width, height, dlg, ID_FIND_MODE as HMENU, app().hinst, null_mut());
+    if b == 0 { return; }
+    // shortcut: the font is the dialog's at creation; a DPI change while it is open may leave this box's text a different size.
+    send(b, WM_SETFONT, send(dlg, WM_GETFONT, 0, 0) as usize, 0);
+    send(b, BM_SETCHECK, checked as usize, 0);
+    SetWindowPos(b, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    let grow = (last.bottom + step - bottom).max(0);
+    let mut r: RECT = core::mem::zeroed();
+    GetWindowRect(dlg, &mut r);
+    SetWindowPos(dlg, 0, 0, 0, r.right - r.left, r.bottom - r.top + grow, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 /// The status bar's first part says when Find wrapped, as in the original.
@@ -1399,6 +1491,7 @@ fn open_find(replace: bool) {
             a.find_dlg = 0;
         }
         // Seed with a short single-line selection, like the original.
+        // shortcut: in Regex mode the seed isn't escaped, so `a.b` selected finds `a.b` and `axb`; escape it if users trip on it.
         let (s, e) = get_sel();
         if e > s {
             let sel = with_text(|t| logic::find_seed(&t[s.min(t.len())..e.min(t.len())]).map(|x| x.to_vec()));
@@ -1416,6 +1509,11 @@ fn open_find(replace: bool) {
         a.fr.Flags = down | FR_HIDEWHOLEWORD | FR_SHOWWRAPAROUND
             | if a.s.wrap_around { FR_WRAPAROUND } else { 0 }
             | if a.s.match_case { FR_MATCHCASE } else { 0 };
+        // A plugin's search mode adds its box from the hook; without one the dialog is the original's.
+        if plugins::find_mode().is_some() {
+            a.fr.Flags |= FR_ENABLEHOOK;
+            a.fr.lpfnHook = find_hook as *const () as usize;
+        }
         a.fr.lpstrFindWhat = a.find_buf.as_mut_ptr();
         a.fr.wFindWhatLen = a.find_buf.len() as u16;
         a.fr.lpstrReplaceWith = a.repl_buf.as_mut_ptr();
@@ -1438,6 +1536,9 @@ fn on_find_msg() {
     if f & FR_FINDNEXT != 0 { search(down); return; }
     let p = pattern();
     let r = logic::until_nul(&a.repl_buf).to_vec();
+    if let Some(m) = search_mode().filter(|_| f & (FR_REPLACE | FR_REPLACEALL) != 0) {
+        return mode_replace(m, &p, &r, f & FR_REPLACEALL != 0, case);
+    }
     if f & FR_REPLACE != 0 {
         let (s, e) = get_sel();
         let selected_matches = e - s == p.len() && with_text(|t| logic::matches_at(t, s, &p, fold(case)));
@@ -1455,6 +1556,44 @@ fn on_find_msg() {
             },
             None => { msgbox(a.find_dlg, &format!("Cannot find \"{}\"", String::from_utf16_lossy(&p)), MB_OK | MB_ICONINFORMATION); }
         }
+    }
+}
+
+/// Replace (`all` false) or Replace All in plugin `m`'s search mode, as the
+/// plain-text versions above: Replace swaps the selection only if it is the
+/// match that starts there, then finds the next.
+fn mode_replace(m: usize, p: &[u16], r: &[u16], all: bool, case: bool) {
+    use n7e_plugin_api::{FIND_DOWN, FIND_MATCH_CASE, FIND_NOT_EMPTY, FIND_REPLACE};
+    use plugins::Found;
+    let flags = FIND_DOWN | FIND_REPLACE | if case { FIND_MATCH_CASE } else { 0 };
+    if !all {
+        let (s, e) = get_sel();
+        match with_text(|t| plugins::find(m, t, p, r, s, flags)) {
+            Found::At(i, j, new) if (i, j) == (s, e) => replace_sel(new),
+            Found::Bad(why) => return bad_pattern(&why),
+            _ => {}
+        }
+        search(true);
+        return;
+    }
+    if p.is_empty() { return; }
+    let mut bad = None;
+    let out = with_text(|t| logic::replace_matches(t, |from, not_empty| {
+        match plugins::find(m, t, p, r, from, flags | if not_empty { FIND_NOT_EMPTY } else { 0 }) {
+            Found::At(i, j, new) => Some((i, j, new)),
+            Found::Bad(why) => { bad = Some(why); None }
+            Found::No => None,
+        }
+    }));
+    let a = app();
+    match (out, bad) {
+        (_, Some(why)) => bad_pattern(&why),
+        (Some((o, _)), None) => unsafe {
+            send(a.edit, EM_SETSEL, 0, -1);
+            replace_sel(o);
+            set_sel(0, 0);
+        },
+        (None, None) => { msgbox(a.find_dlg, &format!("Cannot find \"{}\"", String::from_utf16_lossy(p)), MB_OK | MB_ICONINFORMATION); }
     }
 }
 

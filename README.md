@@ -56,11 +56,12 @@ If you clone the repository and build the `main` branch, you get the latest v2 f
 - **Settings in a text file**: preferences live in `.n7e_pad\config` in your user folder, plain `name=value` lines you can edit. See [Settings](#settings).
 - **Spaces for Tab**: Tab types spaces up to the next tab stop, and indenting adds 4 spaces, unless the config file says `tabs_to_spaces=false`. See [Settings](#settings).
 - **Move lines**: Alt+Up and Alt+Down move the current line, or the selected lines, up or down (the `move_lines.dll` plugin). See [Plugins](#plugins).
+- **Regex mode**: a **Regex mode** box in the Find and Replace dialogs searches with regular expressions, and Replace with can use the groups (`$1`) (the `regex.dll` plugin). See [Plugins](#plugins).
 - **The session**: closing n7e pad saves its documents, unsaved text and Untitled documents included, without asking, and the next start opens them all again. See [Plugins](#plugins).
 
 ## Install
 
-Download `n7e_pad-<version>-x86_64-windows.zip` from the Releases page, unzip it anywhere and run `n7e_pad.exe`. There is no installer. The zip also holds `plugins\vim.dll` (Vim keys), `plugins\lines.dll` (line numbers), `plugins\move_lines.dll` (Alt+Up and Alt+Down move lines) and `plugins\sessions.dll` (the Sessions menu and the session); delete any of them to turn it off, or download the bare `n7e_pad-<version>-x86_64-windows.exe` instead for a plain Notepad. Preferences are stored in a plain-text file, `.n7e_pad\config` in your user folder (see [Settings](#settings)).
+Download `n7e_pad-<version>-x86_64-windows.zip` from the Releases page, unzip it anywhere and run `n7e_pad.exe`. There is no installer. The zip also holds `plugins\vim.dll` (Vim keys), `plugins\lines.dll` (line numbers), `plugins\move_lines.dll` (Alt+Up and Alt+Down move lines), `plugins\regex.dll` (Regex mode in Find and Replace) and `plugins\sessions.dll` (the Sessions menu and the session); delete any of them to turn it off, or download the bare `n7e_pad-<version>-x86_64-windows.exe` instead for a plain Notepad. Preferences are stored in a plain-text file, `.n7e_pad\config` in your user folder (see [Settings](#settings)).
 
 ```powershell
 n7e_pad.exe "C:\path\to\file.txt"
@@ -147,6 +148,17 @@ Line numbers are a plugin too, `lines.dll`: with `plugins\lines.dll` in place, e
 
 Moving lines is a plugin too, `move_lines.dll`: with `plugins\move_lines.dll` in place, **Alt+Up** moves the line the caret is on up one line, swapping it with the line above, and **Alt+Down** moves it down; with text selected, every line the selection touches moves (a selection ending at the very start of a line leaves that line out). The moved text stays selected, or the caret stays where it was in its line, and each move is one step for Undo, which gives back the selection as it was before the move. Nothing happens at the first or last line. Lines are the file's lines, so with Word Wrap on a wrapped line moves whole. Each line break stays where it was, so a last line with no line break still has none afterwards. The arrows of the numeric keypad aren't used (Alt with them types a character by its code). With Vim keys on, the keys work in every mode, and Visual mode carries on from the moved lines.
 
+Regex mode is a plugin too, `regex.dll`: with `plugins\regex.dll` in place, the Find and Replace dialogs have a **Regex mode** box (Alt+G) under Wrap around. While it is ticked, Find Next, Find Previous, Replace and Replace All read Find what as a regular expression. Match case and Wrap around still apply, and the box is remembered with the other Find options (`find_mode` in the config file). In Replace with, `$0` is the whole match, `$1` to `$9` its groups and `$$` a dollar sign; anything else is taken as it is. A pattern that isn't valid gets a message saying what is wrong with it. The syntax:
+
+- `.` any character but a line break; `\d` a digit (0 to 9), `\w` a word character (a letter or digit in any script, or `_`), `\s` white space, line breaks included; `\D`, `\W` and `\S` anything else;
+- `[abc]`, `[a-z]` and `[^…]` (anything but), which can hold `\d`, `\w`, `\s` and escapes;
+- `*`, `+`, `?`, `{m}`, `{m,}` and `{m,n}` repeat as much as they can, and `*?`, `+?`, `??` and `{m,n}?` as little;
+- `a|b` either; `( )` a group, numbered for `$1` (up to 9); `(?: )` a group without a number;
+- `^` and `$` the start and end of a line, `\b` a word boundary and `\B` anywhere else;
+- `\` before a punctuation character matches that character; `\t`, `\n` and `\r` a tab, line feed and carriage return (a line break in a Windows file is `\r\n`, so a pattern across lines needs both).
+
+Lookahead, lookbehind, named groups and backreferences aren't supported yet, and a pattern using them says so. Find Previous finds the match before the caret that Find Next would have stopped on, so from the end of `hello world`, `\w+` finds `world`, not `d`. A match can be empty (`^`, `x*`): it puts the caret there, and the next search moves on. No pattern can hang the editor: a search reads the text a few times at most, so the slowest take about 2 seconds in a 22 MB file. Vim keys' `/` still searches plain text.
+
 The Sessions menu is a plugin too, `sessions.dll`: it lists the documents open in the window, numbered, with a check mark on the one shown, `*` on those with unsaved changes and the full path where two have the same name; choose one to show it. A middle click on an item closes that document as File > Close does, asking first if it has unsaved changes. File > Open, New and Close and Ctrl+Tab (back to the last document shown) are the editor's own and work without the plugin.
 
 `sessions.dll` also keeps **the session**, so you can close n7e pad and pick up where you left off:
@@ -169,12 +181,13 @@ Writing one: a plugin exports a single C function, `n7e_plugin_init`, and talks 
 - the edit control's window, for drawing in it;
 - the list of open documents (path, unsaved changes, text, encoding, selection), showing one, and opening one with text of its own;
 - a menu of its own on the menu bar.
+- a search mode for Find and Replace: a check box in both dialogs, and while it is ticked the plugin finds the matches and their replacements.
 
 The plugin gets the keystrokes and mouse clicks sent to the text area, a call when a document is opened or shown, calls when its menu opens and when one of its items is chosen, and a call when the window is closing, where a plugin that has kept every unsaved change can spare the save questions. The ABI and its rules on versions and memory are documented in [`plugin_api/src/lib.rs`](plugin_api/src/lib.rs); [`plugins/vim`](plugins/vim) is a complete example and [`plugins/sessions`](plugins/sessions) a short one with a menu. Settings pages and unloading are not part of the API yet.
 
 ## Differences by design
 
-- Plugins: DLLs in a `plugins` folder next to `n7e_pad.exe` add features, and Vim keys and Alt+Up/Alt+Down moving lines come as plugins (see [Plugins](#plugins)). Help > About lists them. Without a `plugins` folder, n7e pad behaves like the original.
+- Plugins: DLLs in a `plugins` folder next to `n7e_pad.exe` add features, and Vim keys, Alt+Up/Alt+Down moving lines and Regex mode in Find and Replace come as plugins (see [Plugins](#plugins)). Help > About lists them. Without a `plugins` folder, n7e pad behaves like the original.
 - Tabs are 4 characters wide. The original's are 8.
 - A scroll bar appears only when there is something to scroll. The original always shows both, greyed out when they aren't needed (only the vertical one with Word Wrap on).
 - Once text is deleted or shortened so that no line is wider than the window, the view goes back to the left edge and the horizontal scroll bar goes, as in Windows 11 Notepad. The original keeps the scroll range of the widest line it has seen until the whole text is replaced.
@@ -191,6 +204,7 @@ The plugin gets the keystrokes and mouse clicks sent to the text area, a call wh
 - One window holds several documents. File > Open, File > New and dropping a file on the window open a document beside the others, without asking to save the one shown; an empty, unchanged Untitled document is used instead. Opening a file that is already open shows it (choosing an encoding in the Open dialog reloads it in that encoding), and Save As won't save over a file another document in the window has open. File > Close (Ctrl+F4) closes the document shown, and Ctrl+Tab shows the last one shown. Closing the window asks about each document with unsaved changes (unless `sessions.dll` keeps them in its session, below). Opening a file from Explorer or the command line still starts a new window. The original holds one document, and Open and New replace it after asking to save it.
 - Preferences are kept in a plain-text file, `.n7e_pad\config` in your user folder (see [Settings](#settings)), not in the registry, and a window that closes writes only the settings changed in it, so one closed later doesn't undo them. The original keeps them in `HKCU\Software\Microsoft\Notepad`, and v1 in `HKCU\Software\n7e_pad`, written whole by the window closed last. Settings saved there by an older n7e pad aren't carried over.
 - The session (with `sessions.dll`): closing n7e pad, or logging off, doesn't ask to save its documents, because their unsaved text is saved in the session file instead, and the next start opens them all again (see [Plugins](#plugins)). If the session file can't be written, it says so and asks about each document as usual. Other windows open at the same time ask as usual. The original has no session: it asks on closing and starts empty.
+- Regex mode (with `regex.dll`): the Find and Replace dialogs have a Regex mode box, which the original's don't (see [Plugins](#plugins)). Without the plugin they are the original's.
 
 ---
 
@@ -237,7 +251,7 @@ $env:CARGO_TARGET_DIR = "$env:TEMP\n7e_pad-target"   # keeps paths under MAX_PAT
 cargo build --release
 ```
 
-The executable ends up in `$env:CARGO_TARGET_DIR\release\n7e_pad.exe`, with the plugins, `vim.dll`, `lines.dll`, `move_lines.dll` and `sessions.dll`, beside it. To use a plugin, make a `plugins` folder next to the exe and copy its DLL into it.
+The executable ends up in `$env:CARGO_TARGET_DIR\release\n7e_pad.exe`, with the plugins, `vim.dll`, `lines.dll`, `move_lines.dll`, `regex.dll` and `sessions.dll`, beside it. To use a plugin, make a `plugins` folder next to the exe and copy its DLL into it.
 
 `cargo test` runs the unit tests, randomised property ("fuzz") tests, and end-to-end tests that launch the app and drive it like a user would. The end-to-end tests need a normal desktop session and give every window a config file of its own (`N7E_PAD_CONFIG`), so your settings aren't touched. See `CLAUDE.md` §6 for the details and for running longer fuzz campaigns.
 
@@ -252,6 +266,7 @@ The executable ends up in `$env:CARGO_TARGET_DIR\release\n7e_pad.exe`, with the 
 | `plugins/vim/` | The Vim keys plugin (`vim.dll`): a key-by-key engine with no Win32 calls, its tests, and the adapter to the plugin API |
 | `plugins/lines/` | The line numbers plugin (`lines.dll`) |
 | `plugins/move_lines/` | The plugin that moves lines with Alt+Up and Alt+Down (`move_lines.dll`) |
+| `plugins/regex/` | Regex mode for Find and Replace (`regex.dll`): a regular expression engine with no Win32 calls (`engine.rs`), its tests, and the adapter to the plugin API |
 | `plugins/sessions/` | The Sessions menu plugin (`sessions.dll`), with the session and its file format (`session.rs`) |
 | `plugins/testplug/` | A plugin used only by the end-to-end tests |
 | `src/text.rs` | File I/O, encoding detection and conversion |

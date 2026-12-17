@@ -3,8 +3,9 @@
 # Coverage-guided fuzzers (cargo-fuzz / libFuzzer) need nightly Rust, MSVC and
 # external crates, none of which this project uses, so the fuzzing is done by
 # the in-repo property tests (src/tests/fuzz.rs), the Vim engine's random-key
-# test (plugins/vim/src/engine.rs) and the monkey test of the real exe
-# (tests/monkey.rs), run here for far longer than in CI.
+# test (plugins/vim/src/engine.rs), the regex engine's tests against a
+# backtracking matcher (plugins/regex/src/tests.rs) and the monkey test of
+# the real exe (tests/monkey.rs), run here for far longer than in CI.
 #
 # Every run uses a fresh random seed. A failing test prints its seed; replay
 # it locally with N7E_FUZZ_SEED=<seed> (see CLAUDE.md §6).
@@ -58,6 +59,12 @@ jobs:
           N7E_FUZZ_ITERS: ${{ inputs.iterations || '2000000' }}
           RUSTFLAGS: -C overflow-checks=on
         run: cargo test --release --locked -p n7e_vim fuzz -- --nocapture
+      - name: Fuzz the regex engine (release, with overflow checks)
+        # About 20 s per 50,000 cases a test, so nightly runs a tenth of the others' count.
+        env:
+          N7E_FUZZ_ITERS: ${{ inputs.iterations || '200000' }}
+          RUSTFLAGS: -C overflow-checks=on
+        run: cargo test --release --locked -p n7e_regex fuzz -- --nocapture
 
   monkey:
     name: Monkey test of the app

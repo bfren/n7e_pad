@@ -64,6 +64,7 @@ pub struct Utf8 {
 }
 
 impl Utf8 {
+    pub const EMPTY: Utf8 = Utf8 { ptr: core::ptr::null(), len: 0 };
     pub const fn new(s: &str) -> Utf8 { Utf8 { ptr: s.as_ptr(), len: s.len() } }
     /// # Safety
     /// `ptr` must point to `len` readable bytes for the lifetime chosen.
@@ -297,7 +298,68 @@ pub struct PluginApi {
     /// change somewhere safe (a session file written to disk). The first
     /// plugin to return true ends the round; with none, the host asks as usual.
     pub on_closing: Option<extern "C" fn() -> bool>,
+
+    // ---- a search mode for Find and Replace (added later: the host checks
+    // `size`). The host adds a check box labelled `find_label` to both dialogs
+    // (`&` before its access key; empty for no box). While it is ticked, Find
+    // Next, Find Previous, Replace and Replace All ask `find` for each match
+    // instead of looking for the plain text; the host still wraps around,
+    // selects, replaces and shows "Cannot find". Only the first plugin, in
+    // load order, with both gets the box. Regex mode (`regex.dll`) is one.
+    pub find_label: Utf8,
+    /// One search, as `FindQuery` describes: `FIND_FOUND` with the match in
+    /// `*result`, `FIND_NONE`, or `FIND_BAD_PATTERN` with the reason in
+    /// `result.text`. It must not call the host: the text is borrowed for the
+    /// call. A match outside the rules (`FindQuery::from`, `FIND_NOT_EMPTY`)
+    /// counts as none. Replace All calls it once per match.
+    pub find: Option<extern "C" fn(query: *const FindQuery, result: *mut FindResult) -> u32>,
 }
+
+/// What `PluginApi::find` is asked.
+#[repr(C)]
+pub struct FindQuery {
+    /// `size_of::<FindQuery>()` as the host was built.
+    pub size: u32,
+    /// `FIND_DOWN`, `FIND_MATCH_CASE`, `FIND_NOT_EMPTY`, `FIND_REPLACE`.
+    pub flags: u32,
+    /// The text to search: the whole document, valid during the call.
+    pub text: Utf16,
+    /// What the user typed in Find what.
+    pub pattern: Utf16,
+    /// What the user typed in Replace with (empty for Find), to expand for
+    /// the match with `FIND_REPLACE`.
+    pub replacement: Utf16,
+    /// Down: find the first match starting at or after `from`. Up: the last
+    /// one starting before it.
+    pub from: usize,
+}
+
+/// What `PluginApi::find` found.
+#[repr(C)]
+pub struct FindResult {
+    /// `FIND_FOUND`: the match is `start..end`.
+    pub start: usize,
+    pub end: usize,
+    /// `FIND_FOUND` with `FIND_REPLACE`: the text to replace the match with.
+    /// `FIND_BAD_PATTERN`: what is wrong with the pattern, which the host shows
+    /// as it is. Plugin memory, valid until the next call.
+    pub text: Utf16,
+}
+
+/// `FindQuery::flags`: search down (without it, up).
+pub const FIND_DOWN: u32 = 1;
+/// `FindQuery::flags`: Match case is ticked.
+pub const FIND_MATCH_CASE: u32 = 2;
+/// `FindQuery::flags`, down only: `from` is where the last match ended, so an
+/// empty match there doesn't count; search on from the next character. Find
+/// Next and Replace All then always move on.
+pub const FIND_NOT_EMPTY: u32 = 4;
+/// `FindQuery::flags`: also give the replacement for the match.
+pub const FIND_REPLACE: u32 = 8;
+/// `PluginApi::find` results.
+pub const FIND_NONE: u32 = 0;
+pub const FIND_FOUND: u32 = 1;
+pub const FIND_BAD_PATTERN: u32 = 2;
 
 // The host and plugins keep these in statics; they only hold pointers to
 // static data and functions, and are used on one thread.

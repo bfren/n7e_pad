@@ -169,12 +169,12 @@ pub fn menu_opening(m: HMENU) {
     one(owner, |p| if has(p, core::mem::offset_of!(PluginApi, on_menu)) { if let Some(f) = p.on_menu { f(m as *mut c_void) } });
 }
 
-/// Call plugin `i` alone, unless a callback is running.
-fn one(i: usize, f: impl FnOnce(&'static PluginApi)) {
-    if app().in_plugin { return; }
-    let Some(&p) = app().plugins.get(i) else { return };
+/// Call plugin `i` alone, unless a callback is running (then None).
+fn one<R>(i: usize, f: impl FnOnce(&'static PluginApi) -> R) -> Option<R> {
+    if app().in_plugin { return None; }
+    let p = *app().plugins.get(i)?;
     app().calling = i;
-    guarded(|| f(p));
+    Some(guarded(|| f(p)))
 }
 
 /// `p`'s `PluginApi` is big enough to hold the field at `offset`.
@@ -199,6 +199,50 @@ pub fn document_loaded() {
 pub fn closing() -> bool {
     each(|p| (has(p, core::mem::offset_of!(PluginApi, on_closing)) && p.on_closing.is_some_and(|f| f())).then_some(()))
         .is_some()
+}
+
+/// The plugin offering a search mode for Find and Replace (`PluginApi::find`):
+/// its index and its check box's label. The first in load order.
+pub fn find_mode() -> Option<(usize, &'static [u8])> {
+    app().plugins.iter().enumerate().find_map(|(i, p)| {
+        // Fields past `size` aren't the plugin's: check before reading them.
+        if !has(p, core::mem::offset_of!(PluginApi, find)) || p.find.is_none() { return None; }
+        let label = unsafe { p.find_label.as_slice() };
+        (!label.is_empty()).then_some((i, label))
+    })
+}
+
+/// What a search mode found.
+pub enum Found {
+    No,
+    /// The match `start..end`, and its replacement if one was asked for.
+    At(usize, usize, Vec<u16>),
+    /// The pattern is wrong: the plugin's message.
+    Bad(String),
+}
+
+/// Ask plugin `i`'s search mode for one match in `text` (see `FindQuery`):
+/// No if it can't be asked now (a callback is running). A match that breaks
+/// the rules (out of the text, on the wrong side of `from`, an empty one at
+/// `from` with `FIND_NOT_EMPTY`) counts as none, so a faulty plugin can't make
+/// Replace All slice out of range or loop for ever.
+pub fn find(i: usize, text: &[u16], pattern: &[u16], replacement: &[u16], from: usize, flags: u32) -> Found {
+    let q = FindQuery {
+        size: core::mem::size_of::<FindQuery>() as u32, flags, text: Utf16::new(text), pattern: Utf16::new(pattern),
+        replacement: Utf16::new(replacement), from,
+    };
+    let mut r = FindResult { start: 0, end: 0, text: Utf16::EMPTY };
+    // Copied inside the callback: the plugin's text is valid only until its next call.
+    one(i, |p| match p.find.map_or(FIND_NONE, |f| f(&q, &mut r)) {
+        FIND_FOUND => {
+            let down = flags & FIND_DOWN != 0;
+            let ok = r.start <= r.end && r.end <= text.len() && if down { r.start >= from } else { r.start < from }
+                && !(flags & FIND_NOT_EMPTY != 0 && r.start == from && r.end == from);
+            if ok { Found::At(r.start, r.end, unsafe { r.text.as_slice() }.to_vec()) } else { Found::No }
+        }
+        FIND_BAD_PATTERN => Found::Bad(String::from_utf16_lossy(unsafe { r.text.as_slice() })),
+        _ => Found::No,
+    }).unwrap_or(Found::No)
 }
 
 /// Tell the plugins the editor is closing (`WM_DESTROY`, or `WM_ENDSESSION`

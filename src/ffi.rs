@@ -264,6 +264,8 @@ extern "system" {
     pub fn SetCaretPos(x: i32, y: i32) -> BOOL;
     pub fn InvalidateRect(h: HWND, r: *const RECT, erase: BOOL) -> BOOL;
     pub fn SystemParametersInfoW(action: u32, param: u32, pv: *mut c_void, ini: u32) -> BOOL;
+    pub fn GetWindow(h: HWND, cmd: u32) -> HWND;
+    pub fn MapWindowPoints(from: HWND, to: HWND, pts: *mut POINT, n: u32) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -337,6 +339,13 @@ pub const DS_SETFONT: u32 = 0x40;
 pub const DS_MODALFRAME: u32 = 0x80;
 pub const DS_CENTER: u32 = 0x800;
 pub const BS_DEFPUSHBUTTON: u32 = 1;
+pub const BS_AUTOCHECKBOX: u32 = 3;
+pub const BM_GETCHECK: u32 = 0x00F0;
+pub const BM_SETCHECK: u32 = 0x00F1;
+pub const WM_GETDLGCODE: u32 = 0x0087;
+pub const DLGC_BUTTON: isize = 0x2000;
+pub const GW_HWNDNEXT: u32 = 2;
+pub const GW_CHILD: u32 = 5;
 pub const SBARS_SIZEGRIP: u32 = 0x100;
 
 pub const WM_CREATE: u32 = 0x0001;
@@ -349,6 +358,7 @@ pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_QUERYENDSESSION: u32 = 0x0011;
 pub const WM_ENDSESSION: u32 = 0x0016;
 pub const WM_SETFONT: u32 = 0x0030;
+pub const WM_GETFONT: u32 = 0x0031;
 pub const WM_COMMAND: u32 = 0x0111;
 pub const WM_INITDIALOG: u32 = 0x0110;
 pub const WM_INITMENUPOPUP: u32 = 0x0117;
@@ -495,6 +505,7 @@ pub const FR_FINDNEXT: u32 = 8;
 pub const FR_REPLACE: u32 = 0x10;
 pub const FR_REPLACEALL: u32 = 0x20;
 pub const FR_DIALOGTERM: u32 = 0x40;
+pub const FR_ENABLEHOOK: u32 = 0x100;
 pub const FR_HIDEWHOLEWORD: u32 = 0x10000;
 pub const FR_NOWHOLEWORD: u32 = 0x1000;
 /// Windows 10 1809+: show the "Wrap around" check box in Find / Replace.
@@ -509,6 +520,8 @@ pub const SW_SHOWNORMAL: i32 = 1;
 pub const SW_SHOWMAXIMIZED: i32 = 3;
 pub const SW_HIDE: i32 = 0;
 pub const SW_SHOW: i32 = 5;
+pub const SWP_NOSIZE: u32 = 1;
+pub const SWP_NOMOVE: u32 = 2;
 pub const SWP_NOZORDER: u32 = 4;
 pub const SWP_NOACTIVATE: u32 = 0x10;
 pub const GWLP_WNDPROC: i32 = -4;

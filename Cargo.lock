@@ -28,6 +28,13 @@ name = "n7e_plugin_api"
 version = "1.0.0"
 
 [[package]]
+name = "n7e_regex"
+version = "1.0.0"
+dependencies = [
+ "n7e_plugin_api",
+]
+
+[[package]]
 name = "n7e_sessions"
 version = "1.0.0"
 dependencies = [
