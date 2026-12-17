@@ -28,6 +28,10 @@ pub struct Settings {
     /// Tab and indenting put spaces up to the next tab stop instead of a tab
     /// (v2, issue 12). No menu item: set in the file.
     pub tabs_to_spaces: bool,
+    /// A file named on the command line is handed to a window already open
+    /// (one with this same config file) instead of opening a new window (v2,
+    /// issue 45). No menu item: set in the file.
+    pub open_in_existing_window: bool,
     pub x: i32, pub y: i32, pub w: i32, pub h: i32,
     pub maximized: bool,
     /// Find options: search up, wrap around, match case.
@@ -53,7 +57,7 @@ impl Default for Settings {
         for (i, c) in "Consolas".encode_utf16().enumerate() { face[i] = c; }
         Settings {
             face, point10: 110, weight: 400, italic: 0, charset: 1, pitch: 0x31,
-            wrap: false, status_bar: true, tabs_to_spaces: true,
+            wrap: false, status_bar: true, tabs_to_spaces: true, open_in_existing_window: true,
             x: CW_USEDEFAULT, y: CW_USEDEFAULT, w: CW_USEDEFAULT, h: CW_USEDEFAULT, maximized: false,
             reverse: false, wrap_around: false, match_case: false, find_mode: false, find_used: false, in_file: 0,
         }
@@ -62,9 +66,9 @@ impl Default for Settings {
 
 /// Every setting's name, in the order `entries` gives them and a new file
 /// lists them.
-pub const NAMES: [&str; 18] = [
+pub const NAMES: [&str; 19] = [
     "font", "font_size", "font_weight", "font_italic", "font_charset", "font_pitch_and_family",
-    "word_wrap", "status_bar", "tabs_to_spaces", "window_x", "window_y", "window_width", "window_height", "window_maximized",
+    "word_wrap", "status_bar", "tabs_to_spaces", "open_in_existing_window", "window_x", "window_y", "window_width", "window_height", "window_maximized",
     "find_up", "find_wrap_around", "find_match_case", "find_mode",
 ];
 
@@ -122,6 +126,7 @@ impl Settings {
                 "word_wrap" => set!(s.wrap, flag()),
                 "status_bar" => set!(s.status_bar, flag()),
                 "tabs_to_spaces" => set!(s.tabs_to_spaces, flag()),
+                "open_in_existing_window" => set!(s.open_in_existing_window, flag()),
                 "window_x" => set!(s.x, int()),
                 "window_y" => set!(s.y, int()),
                 "window_width" => set!(s.w, int()),
@@ -152,6 +157,7 @@ impl Settings {
             b(self.wrap),
             b(self.status_bar),
             b(self.tabs_to_spaces),
+            b(self.open_in_existing_window),
             self.x.to_string(),
             self.y.to_string(),
             self.w.to_string(),
@@ -272,7 +278,7 @@ pub fn merge(old: &str, list: &[Change]) -> String {
 /// HOME isn't set, as for sessions.dll's session and Vim keys' vimrc. Worked out
 /// once, at `load`, so a relative path means the same file at `save`, after
 /// the Open and Save As dialogs have changed the current folder.
-fn path() -> Option<&'static [u16]> {
+pub fn path() -> Option<&'static [u16]> {
     static PATH: std::sync::OnceLock<Option<Vec<u16>>> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
         use std::os::windows::ffi::OsStrExt;

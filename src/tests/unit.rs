@@ -344,6 +344,30 @@ fn command_line() {
     assert_eq!(split_cmdline(&[b'x' as u16, 0, b' ' as u16, b'y' as u16]), None, "stops at NUL");
 }
 
+#[test]
+fn forwarded_paths_are_checked() {
+    let bytes = |u: &[u16]| u.iter().flat_map(|c| c.to_ne_bytes()).collect::<Vec<u8>>();
+    let config = w(r"C:\Users\me\.n7e_pad\config");
+    let file = w(r"C:\My Docs\a.txt");
+    let ok = bytes(&forward_message(&config, &file));
+    assert_eq!(forwarded_path(&ok, &config), Some(file.clone()));
+    assert_eq!(forwarded_path(&ok, &w(r"c:\users\ME\.N7E_PAD\Config")), Some(file.clone()), "config's case ignored");
+    assert_eq!(forwarded_path(&ok, &w(r"C:\Users\you\.n7e_pad\config")), None, "another config");
+    assert_eq!(forwarded_path(&ok, &w(r"C:\Users\me\.n7e_pad\config2")), None, "a longer config");
+    assert_eq!(forwarded_path(&ok[..ok.len() - 1], &config), None, "odd length");
+    assert_eq!(forwarded_path(&bytes(&config), &config), None, "no NUL");
+    assert_eq!(forwarded_path(&bytes(&forward_message(&config, &w("a.txt"))), &config), None, "relative");
+    assert_eq!(forwarded_path(&bytes(&forward_message(&config, &w(r"C:a.txt"))), &config), None, "drive-relative");
+    assert_eq!(forwarded_path(&bytes(&forward_message(&config, &[])), &config), None, "empty");
+    let unc = w(r"\\server\share\a.txt");
+    assert_eq!(forwarded_path(&bytes(&forward_message(&config, &unc)), &config), Some(unc), "UNC");
+    let mut nul = file.clone(); nul.push(0);
+    assert_eq!(forwarded_path(&bytes(&forward_message(&config, &nul)), &config), None, "a NUL in the path");
+    let mut huge = forward_message(&config, &file); huge.resize(2 * 32768 + 1, b'x' as u16);
+    assert_eq!(forwarded_path(&bytes(&huge), &config), None, "too long");
+    assert_eq!(forwarded_path(&[], &config), None);
+}
+
 // ---------------------------------------------------------------- loading: NULs
 
 #[test]
@@ -564,13 +588,14 @@ fn face_of(s: &Settings) -> String {
 fn config_file_parses_every_setting() {
     let s = Settings::parse(
         "font=Courier New\nfont_size=10.5\nfont_weight=700\nfont_italic=true\nfont_charset=0\n\
-         font_pitch_and_family=2\nword_wrap=true\nstatus_bar=false\ntabs_to_spaces=off\nwindow_x=-8\nwindow_y=20\n\
+         font_pitch_and_family=2\nword_wrap=true\nstatus_bar=false\ntabs_to_spaces=off\nopen_in_existing_window=no\nwindow_x=-8\nwindow_y=20\n\
          window_width=800\nwindow_height=600\nwindow_maximized=yes\nfind_up=1\nfind_wrap_around=on\nfind_match_case=TRUE\nfind_mode=yes\n");
     assert_eq!(face_of(&s), "Courier New");
     assert_eq!((s.point10, s.weight, s.italic, s.charset, s.pitch), (105, 700, 1, 0, 2));
-    assert!(s.wrap && !s.status_bar && !s.tabs_to_spaces && s.maximized);
+    assert!(s.wrap && !s.status_bar && !s.tabs_to_spaces && !s.open_in_existing_window && s.maximized);
     assert_eq!(s.in_file, (1 << crate::settings::NAMES.len()) - 1, "every name known");
     assert!(Settings::default().tabs_to_spaces, "on unless the file says otherwise");
+    assert!(Settings::default().open_in_existing_window, "on unless the file says otherwise");
     assert_eq!((s.x, s.y, s.w, s.h), (-8, 20, 800, 600));
     assert!(s.reverse && s.wrap_around && s.match_case && s.find_mode);
     assert!(!s.find_used, "only Find or Replace sets that");

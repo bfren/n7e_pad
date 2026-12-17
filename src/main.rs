@@ -74,6 +74,10 @@ const ID_FIND_MODE: i32 = 0x7E00;
 /// Posted by the watcher, or once what put a check off is over: has another
 /// program changed the file?
 const WM_CHECK_FILE: u32 = WM_APP + 1;
+/// Posted to itself once another process's file is taken (`App.forwarded`): open it.
+const WM_OPEN_FORWARDED: u32 = WM_APP + 2;
+/// `WM_COPYDATA`'s `dwData` for a file handed over by another n7e pad (issue 45).
+const COPYDATA_OPEN: usize = 0x6E37_0045;
 
 const APP_NAME: &str = "n7e_pad";
 
@@ -143,6 +147,8 @@ pub struct App {
     recheck: bool,
     /// A document was loaded during a plugin callback: tell the plugins after it.
     loaded_in_plugin: bool,
+    /// Files other n7e pad processes handed over (issue 45), opened at `WM_OPEN_FORWARDED`.
+    forwarded: Vec<Vec<u16>>,
     /// Undo and redo (undo.rs). The control's own one-level undo isn't used.
     undo: undo::History,
     /// The text is being changed in a way `undo` already accounts for (a
@@ -1993,6 +1999,26 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             if n > 0 { open_path(buf[..n].to_vec(), None); }
             0
         }
+        // Another n7e pad started with a file hands it over (issue 45). 1 takes it;
+        // 0 (busy, another config, bad data) makes the sender open a window of its own.
+        WM_COPYDATA => {
+            let cds = &*(l as *const COPYDATASTRUCT);
+            let busy = a.in_plugin || IsWindowEnabled(h) == 0 || IsWindowVisible(h) == 0;
+            if busy || cds.dwData != COPYDATA_OPEN || cds.lpData.is_null() { return 0; }
+            let data = core::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
+            let Some(path) = settings::path().and_then(|c| logic::forwarded_path(data, &c[..c.len() - 1])) else { return 0 };
+            a.forwarded.push(path);
+            // Opened from the queue, so the sender isn't kept waiting on a load or a prompt.
+            PostMessageW(h, WM_OPEN_FORWARDED, 0, 0);
+            if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
+            // The sender called AllowSetForegroundWindow for this process.
+            SetForegroundWindow(h);
+            1
+        }
+        WM_OPEN_FORWARDED => {
+            for p in core::mem::take(&mut app().forwarded) { open_from_cmdline(p); }
+            0
+        }
         WM_DPICHANGED => {
             let r = &*(l as *const RECT);
             SetWindowPos(h, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -2045,10 +2071,82 @@ fn exists(p: &[u16]) -> bool {
     unsafe { GetFileAttributesW(z.as_ptr()) != INVALID_FILE_ATTRIBUTES }
 }
 
+/// Open a file named on the command line, this process's or one another
+/// n7e pad handed over. False if the user cancelled the question about a
+/// missing file.
+fn open_from_cmdline(mut p: Vec<u16>) -> bool {
+    if !exists(&p) {
+        // Like the original: "foo" falls back to "foo.txt" if that exists.
+        let mut with_txt = p.clone();
+        with_txt.extend(".txt".encode_utf16());
+        let has_ext = { let s = String::from_utf16_lossy(&p); std::path::Path::new(&s).extension().is_some() };
+        if !has_ext && exists(&with_txt) { p = with_txt; }
+    }
+    if exists(&p) {
+        // Beside the session's documents, if sessions.dll restored any.
+        open_path(p, None);
+    } else if let Some(i) = find_doc(&p) {
+        // Gone from disk, but in the session with its text.
+        switch_doc(i);
+    } else {
+        let name = String::from_utf16_lossy(&p);
+        let hwnd = app().hwnd;
+        match msgbox(hwnd, &fmt_name("Cannot find the %% file.\n\nDo you want to create a new file?", &name), MB_YESNOCANCEL | MB_ICONWARNING) {
+            IDYES => {
+                let mut z = p.clone(); z.push(0);
+                if text::write_file(&z, &[]).is_ok() {
+                    if !reusable() { add_doc(); new_document(); }
+                    set_file(p, text::stamp(&z));
+                    update_title();
+                }
+                else { msgbox(hwnd, &fmt_name("Cannot create the %% file.\n\nMake sure that the path and file name are correct.", &name), MB_OK | MB_ICONERROR); }
+            }
+            IDNO => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Hand `path` to an n7e pad window already open with the same config file
+/// (issue 45), the most recently active first; true if one took it.
+fn forward(path: &[u16]) -> bool {
+    let Some(config) = settings::path() else { return false };
+    let msg = logic::forward_message(&config[..config.len() - 1], path);
+    let cds = COPYDATASTRUCT { dwData: COPYDATA_OPEN, cbData: (msg.len() * 2) as u32, lpData: msg.as_ptr().cast() };
+    let mut tried = Vec::new();
+    let mut h = 0;
+    loop {
+        // Top-level windows in z-order; this process has none yet.
+        let next = unsafe { FindWindowExW(0, h, wz!("n7e_pad"), null()) };
+        if next == 0 {
+            // The window counted from closed meanwhile, which ends the search early: start again.
+            if h != 0 && unsafe { IsWindow(h) } == 0 { h = 0; continue; }
+            return false;
+        }
+        h = next;
+        // One still starting, or closing, can't answer yet.
+        if tried.contains(&h) || unsafe { IsWindowVisible(h) } == 0 { continue; }
+        tried.push(h);
+        let mut pid = 0;
+        let mut took = 0;
+        unsafe {
+            GetWindowThreadProcessId(h, &mut pid);
+            // It can't take the foreground itself; this process, just started, may give it.
+            AllowSetForegroundWindow(pid);
+            // A hung window answers 0 at once; a busy one gets two seconds.
+            SendMessageTimeoutW(h, WM_COPYDATA, 0, &cds as *const _ as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &mut took);
+        }
+        if took == 1 { return true; }
+    }
+}
+
 fn main() {
     unsafe {
         let hinst = GetModuleHandleW(null());
         let prefs = settings::load();
+        let file = parse_cmdline();
+        if prefs.open_in_existing_window && file.as_deref().is_some_and(forward) { return; }
         *APP.0.get() = Some(App {
             hinst, hwnd: 0, edit: 0, status: 0, menu: 0, accel: 0, find_dlg: 0, find_is_replace: false,
             fr_msg: 0, fr: core::mem::zeroed(), find_buf: [0; 256], repl_buf: [0; 256], font: 0,
@@ -2057,7 +2155,7 @@ fn main() {
             edit_depth: 0, plugins: Vec::new(), plugin_files: Vec::new(), in_plugin: false,
             text_lock: 0, text_ptr: null(), text_len: 0, doc_locks: Vec::new(), plugin_status: String::new(), status_title: false,
             caret_block: false, bars: (true, true), changed: false, wide_line: (0, 0), hbar_stuck: false, disk: None, watcher: None, active: false,
-            minimized: false, recheck: false, loaded_in_plugin: false,
+            minimized: false, recheck: false, loaded_in_plugin: false, forwarded: Vec::new(),
             undo: undo::History::default(), undo_busy: false, sel_before: None,
             docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0,
         });
@@ -2101,40 +2199,9 @@ fn main() {
         plugins::load();
         a.fr_msg = RegisterWindowMessageW(wz!("commdlg_FindReplace"));
 
-        let file = parse_cmdline();
         // sessions.dll brings its session back here, at the first document.
         new_document();
-        if let Some(mut p) = file {
-            if !exists(&p) {
-                // Like the original: "foo" falls back to "foo.txt" if that exists.
-                let mut with_txt = p.clone();
-                with_txt.extend(".txt".encode_utf16());
-                let has_ext = { let s = String::from_utf16_lossy(&p); std::path::Path::new(&s).extension().is_some() };
-                if !has_ext && exists(&with_txt) { p = with_txt; }
-            }
-            if exists(&p) {
-                // Beside the session's documents, if sessions.dll restored any.
-                open_path(p, None);
-            } else if let Some(i) = find_doc(&p) {
-                // Gone from disk, but in the session with its text.
-                switch_doc(i);
-            } else {
-                let name = String::from_utf16_lossy(&p);
-                match msgbox(a.hwnd, &fmt_name("Cannot find the %% file.\n\nDo you want to create a new file?", &name), MB_YESNOCANCEL | MB_ICONWARNING) {
-                    IDYES => {
-                        let mut z = p.clone(); z.push(0);
-                        if text::write_file(&z, &[]).is_ok() {
-                            if !reusable() { add_doc(); new_document(); }
-                            set_file(p, text::stamp(&z));
-                            update_title();
-                        }
-                        else { msgbox(a.hwnd, &fmt_name("Cannot create the %% file.\n\nMake sure that the path and file name are correct.", &name), MB_OK | MB_ICONERROR); }
-                    }
-                    IDNO => {}
-                    _ => return,
-                }
-            }
-        }
+        if let Some(p) = file { if !open_from_cmdline(p) { return; } }
 
         if a.s.status_bar { show_status(true); }
         ShowWindow(a.hwnd, if a.s.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
