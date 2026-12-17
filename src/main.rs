@@ -695,7 +695,8 @@ fn apply_caret() {
                 let mut bits = vec![0u16; stride * ch as usize];
                 for w in &mut bits[stride * (ch as usize - rows)..] { *w = 0xFFFF; }
                 a.caret_bmp = CreateBitmap(cw, ch, 1, 1, bits.as_ptr().cast());
-                CreateCaret(a.edit, a.caret_bmp, 0, 0);
+                // Sizes are ignored with a bitmap; without one (CreateBitmap failed) a thin bar.
+                CreateCaret(a.edit, a.caret_bmp, 1, ch);
             }
             _ => {
                 let mut w: u32 = 1;
