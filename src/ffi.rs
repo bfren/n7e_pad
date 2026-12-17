@@ -264,7 +264,6 @@ extern "system" {
     pub fn IsIconic(h: HWND) -> BOOL;
     pub fn IsWindowEnabled(h: HWND) -> BOOL;
     pub fn IsWindowVisible(h: HWND) -> BOOL;
-    pub fn IsWindow(h: HWND) -> BOOL;
     pub fn GetGUIThreadInfo(tid: u32, info: *mut GUITHREADINFO) -> BOOL;
     pub fn SetTimer(h: HWND, id: usize, ms: u32, f: *const c_void) -> usize;
     pub fn KillTimer(h: HWND, id: usize) -> BOOL;

@@ -78,6 +78,8 @@ const WM_CHECK_FILE: u32 = WM_APP + 1;
 const WM_OPEN_FORWARDED: u32 = WM_APP + 2;
 /// `WM_COPYDATA`'s `dwData` for a file handed over by another n7e pad (issue 45).
 const COPYDATA_OPEN: usize = 0x6E37_0045;
+/// Files go to the window already open only where this plugin is (and has loaded).
+const SESSIONS_DLL: &str = "sessions.dll";
 /// Retries `WM_OPEN_FORWARDED` while the window is busy.
 const TIMER_FORWARDED: usize = 0x45;
 
@@ -2005,7 +2007,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         // 0 (busy, another config, bad data) makes the sender open a window of its own.
         WM_COPYDATA => {
             let cds = &*(l as *const COPYDATASTRUCT);
-            if busy() || IsWindowVisible(h) == 0 || cds.dwData != COPYDATA_OPEN || cds.lpData.is_null() { return 0; }
+            if !plugins::loaded(SESSIONS_DLL) || busy() || IsWindowVisible(h) == 0 || cds.dwData != COPYDATA_OPEN || cds.lpData.is_null() { return 0; }
             let data = core::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
             let Some(path) = settings::path().and_then(|c| logic::forwarded_path(data, &c[..c.len() - 1])) else { return 0 };
             // Last, as it can't be undone: wParam is the sender's process id.
@@ -2131,33 +2133,35 @@ fn forward(path: &[u16]) -> bool {
     // be handled; the window then finds it gone, so the file never opens twice.
     let mut claim = 0;
     let mut tried = Vec::new();
-    let mut h = 0;
-    loop {
-        // Top-level windows in z-order; this process has none yet.
-        let next = unsafe { FindWindowExW(0, h, wz!("n7e_pad"), null()) };
-        if next == 0 {
-            // The window counted from closed meanwhile, which ends the search early: start again.
-            if h != 0 && unsafe { IsWindow(h) } == 0 { h = 0; continue; }
-            break;
+    // A pass ends early when the window it counts from closes meanwhile (even one
+    // closing, not yet gone), so pass again until a pass finds no window not yet asked.
+    'passes: loop {
+        let mut h = 0;
+        let mut asked = false;
+        loop {
+            // Top-level windows in z-order; this process has none yet.
+            h = unsafe { FindWindowExW(0, h, wz!("n7e_pad"), null()) };
+            if h == 0 { break; }
+            // One still starting, or closing, can't answer yet.
+            if tried.contains(&h) || unsafe { IsWindowVisible(h) } == 0 { continue; }
+            tried.push(h);
+            asked = true;
+            if claim == 0 {
+                claim = unsafe { CreateSemaphoreW(null_mut(), 1, 1, claim_name(me).as_ptr()) };
+                if claim == 0 { return false; }
+            }
+            let mut pid = 0;
+            let mut took = 0;
+            unsafe {
+                GetWindowThreadProcessId(h, &mut pid);
+                // It can't take the foreground itself; this process, just started, may give it.
+                AllowSetForegroundWindow(pid);
+                // A hung window answers 0 at once; a busy one gets two seconds.
+                SendMessageTimeoutW(h, WM_COPYDATA, me as WPARAM, &cds as *const _ as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &mut took);
+            }
+            if took == 1 { break 'passes; }
         }
-        h = next;
-        // One still starting, or closing, can't answer yet.
-        if tried.contains(&h) || unsafe { IsWindowVisible(h) } == 0 { continue; }
-        tried.push(h);
-        if claim == 0 {
-            claim = unsafe { CreateSemaphoreW(null_mut(), 1, 1, claim_name(me).as_ptr()) };
-            if claim == 0 { return false; }
-        }
-        let mut pid = 0;
-        let mut took = 0;
-        unsafe {
-            GetWindowThreadProcessId(h, &mut pid);
-            // It can't take the foreground itself; this process, just started, may give it.
-            AllowSetForegroundWindow(pid);
-            // A hung window answers 0 at once; a busy one gets two seconds.
-            SendMessageTimeoutW(h, WM_COPYDATA, me as WPARAM, &cds as *const _ as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &mut took);
-        }
-        if took == 1 { break; }
+        if !asked { break; }
     }
     if claim == 0 { return false; }
     // Still there (no window took it, even too late to answer): it is this process's to open.
@@ -2193,7 +2197,8 @@ fn main() {
         let hinst = GetModuleHandleW(null());
         let prefs = settings::load();
         let file = parse_cmdline();
-        if prefs.open_in_existing_window && file.as_deref().is_some_and(forward) { return; }
+        // Only with sessions.dll, which lists the documents (the user's decision on PR 78).
+        if prefs.open_in_existing_window && file.is_some() && plugins::present(SESSIONS_DLL) && file.as_deref().is_some_and(forward) { return; }
         *APP.0.get() = Some(App {
             hinst, hwnd: 0, edit: 0, status: 0, menu: 0, accel: 0, find_dlg: 0, find_is_replace: false,
             fr_msg: 0, fr: core::mem::zeroed(), find_buf: [0; 256], repl_buf: [0; 256], font: 0,

@@ -33,44 +33,48 @@ fn starts_untitled_without_arguments() {
 
 // ---------------------------------------------------------------- one window for files (issue 45)
 
-/// Start n7e pad with `p` and the settings `key`, and check it hands the file
-/// to a window already open and exits without showing one of its own.
-fn hand_over(p: &Path, key: &str) {
-    let mut child = Pad::spawn(Path::new(env!("CARGO_BIN_EXE_n7e_pad")), &format!("\"{}\"", p.display()), key, None, &[]);
+/// Start n7e pad from `i` with `p` and the settings `key`, and check it hands
+/// the file to a window already open and exits without showing one of its own.
+fn hand_over(i: &Install, p: &Path, key: &str) {
+    let mut child = Pad::spawn(&i.exe, &format!("\"{}\"", p.display()), key, None, &[]);
     let pid = child.id();
     let status = wait_for("the second n7e_pad to exit", || {
-        assert!(!process_windows(pid).iter().any(|(_, class, shown)| class == "n7e_pad" && *shown), "showed a window of its own");
+        assert!(!process_windows(pid).iter().any(|(_, class, shown)| class == "n7e_pad" && *shown), "showed a window of its own for {}", p.display());
         child.try_wait().unwrap()
     });
     assert!(status.success());
 }
+
+fn quoted(p: &Path) -> String { format!("\"{}\"", p.display()) }
 
 #[test]
 fn a_file_opened_while_a_window_is_open_goes_to_that_window() {
     let d = TempDir::new("handover");
     let a = d.file("a.txt", b"first");
     let b = d.file("b.txt", b"second");
-    // Only a window with the same config takes the file, which keeps parallel tests apart.
+    // Only with sessions.dll. Only a window with the same config takes the
+    // file, which keeps parallel tests apart.
+    let i = sessions_install("handover", &[]);
     let key = new_key();
-    let pad = Pad::launch_with_key("", Some(&key));
+    let pad = i.launch("", Some(&key));
     pad.wait_visible();
     pad.show(SW_MINIMIZE);
-    hand_over(&a, &key);
+    hand_over(&i, &a, &key);
     wait_for("a.txt shown", || (pad.title() == "a.txt - n7e_pad").then_some(()));
     assert_eq!(pad.text(), "first", "in the empty Untitled document");
     assert!(!pad.minimized(), "restored");
     pad.caret_to_end();
     pad.type_text("!");
-    hand_over(&b, &key);
+    hand_over(&i, &b, &key);
     wait_for("b.txt shown", || (pad.title() == "b.txt - n7e_pad").then_some(()));
     assert_eq!(pad.text(), "second", "a document of its own");
-    hand_over(&a, &key);
+    hand_over(&i, &a, &key);
     wait_for("a.txt shown again", || (pad.title() == "*a.txt - n7e_pad").then_some(()));
     assert_eq!(pad.text(), "first!", "shown, not opened twice");
     pad.command(IDM_LASTDOC);
     assert_eq!(pad.text(), "second");
     // A missing file is asked about in that window, as on its own command line.
-    hand_over(&d.0.join("gone.txt"), &key);
+    hand_over(&i, &d.0.join("gone.txt"), &key);
     let (h, text) = pad.message_box();
     assert!(text.starts_with("Cannot find the ") && text.contains("gone.txt"), "{text}");
     pad.press(h, IDNO);
@@ -84,12 +88,13 @@ fn a_file_opened_while_a_window_is_open_goes_to_that_window() {
 fn a_file_is_never_opened_twice_when_the_open_window_answers_too_late() {
     let d = TempDir::new("handover_late");
     let a = d.file("a.txt", b"first");
+    let i = sessions_install("handover_late", &[]);
     let key = new_key();
-    let first = Pad::launch_with_key("", Some(&key));
+    let first = i.launch("", Some(&key));
     first.wait_visible();
     let frozen = Frozen::new(first.hwnd);
     // Past forward()'s 2 s wait for an answer: a window of its own.
-    let second = Pad::launch_with_key(&format!("\"{}\"", a.display()), Some(&key));
+    let second = i.launch(&quoted(&a), Some(&key));
     second.wait_visible();
     assert_eq!(second.title(), "a.txt - n7e_pad");
     drop(frozen);
@@ -107,14 +112,15 @@ fn a_file_is_never_opened_twice_when_the_open_window_answers_too_late() {
 fn a_file_taken_just_before_a_dialog_opens_once_the_dialog_closes() {
     let d = TempDir::new("handover_dialog");
     let a = d.file("a.txt", b"first");
+    let i = sessions_install("handover_dialog", &[]);
     let key = new_key();
-    let first = Pad::launch_with_key("", Some(&key));
+    let first = i.launch("", Some(&key));
     first.wait_visible();
     // Frozen, the window finds the file (a sent message) before About (posted),
     // and the open it posts itself then runs under the About box.
     let frozen = Frozen::new(first.hwnd);
     first.command_async(IDM_ABOUT);
-    let mut child = Pad::spawn(Path::new(env!("CARGO_BIN_EXE_n7e_pad")), &format!("\"{}\"", a.display()), &key, None, &[]);
+    let mut child = Pad::spawn(&i.exe, &quoted(&a), &key, None, &[]);
     std::thread::sleep(std::time::Duration::from_millis(700));
     drop(frozen);
     let dlg = first.dialog("About n7e_pad");
@@ -131,11 +137,42 @@ fn a_file_taken_just_before_a_dialog_opens_once_the_dialog_closes() {
 fn a_file_opens_a_window_of_its_own_with_the_setting_off() {
     let d = TempDir::new("handover_off");
     let a = d.file("a.txt", b"first");
+    let i = sessions_install("handover_off", &[]);
     let key = new_key();
     config_set(&key, "open_in_existing_window", "false");
-    let first = Pad::launch_with_key("", Some(&key));
+    let first = i.launch("", Some(&key));
     first.wait_visible();
-    let second = Pad::launch_with_key(&format!("\"{}\"", a.display()), Some(&key));
+    let second = i.launch(&quoted(&a), Some(&key));
+    second.wait_visible();
+    assert_eq!(second.title(), "a.txt - n7e_pad");
+    assert_eq!(first.title(), "Untitled - n7e_pad");
+    second.close_discarding();
+    first.close_discarding();
+    config_delete(&key);
+}
+
+#[test]
+fn a_file_opens_a_window_of_its_own_without_sessions_dll() {
+    let d = TempDir::new("handover_plain");
+    let a = d.file("a.txt", b"first");
+    let i = sessions_install("handover_plain", &[]);
+    let plain = Path::new(env!("CARGO_BIN_EXE_n7e_pad"));
+    // Started without it: not handed over, though the open window has it.
+    let key = new_key();
+    let first = i.launch("", Some(&key));
+    first.wait_visible();
+    let second = Pad::launch_exe(plain, &quoted(&a), Some(&key), None, &[]);
+    second.wait_visible();
+    assert_eq!(second.title(), "a.txt - n7e_pad");
+    assert_eq!(first.title(), "Untitled - n7e_pad");
+    second.close_discarding();
+    first.close_discarding();
+    config_delete(&key);
+    // The open window without it: not taken, though the new process has it.
+    let key = new_key();
+    let first = Pad::launch_exe(plain, "", Some(&key), None, &[]);
+    first.wait_visible();
+    let second = i.launch(&quoted(&a), Some(&key));
     second.wait_visible();
     assert_eq!(second.title(), "a.txt - n7e_pad");
     assert_eq!(first.title(), "Untitled - n7e_pad");
@@ -148,21 +185,22 @@ fn a_file_opens_a_window_of_its_own_with_the_setting_off() {
 fn a_new_window_opens_without_a_file_for_another_config_or_over_a_dialog() {
     let d = TempDir::new("handover_not");
     let a = d.file("a.txt", b"first");
+    let i = sessions_install("handover_not", &[]);
     let key = new_key();
-    let first = Pad::launch_with_key("", Some(&key));
+    let first = i.launch("", Some(&key));
     first.wait_visible();
     // No file: a new window, as always.
-    let empty = Pad::launch_with_key("", Some(&key));
+    let empty = i.launch("", Some(&key));
     empty.wait_visible();
     empty.close_discarding();
     // Another config: another window.
-    let other = Pad::open(&a);
+    let other = i.launch(&quoted(&a), None);
     other.wait_visible();
     assert_eq!(other.title(), "a.txt - n7e_pad");
     other.close_discarding();
     // A hidden window (one starting or closing) isn't asked.
     first.show(SW_HIDE);
-    let second = Pad::launch_with_key(&format!("\"{}\"", a.display()), Some(&key));
+    let second = i.launch(&quoted(&a), Some(&key));
     second.wait_visible();
     assert_eq!(second.title(), "a.txt - n7e_pad");
     second.close_discarding();
@@ -171,7 +209,7 @@ fn a_new_window_opens_without_a_file_for_another_config_or_over_a_dialog() {
     // A window under a modal dialog doesn't take it.
     first.command_async(IDM_ABOUT);
     let dlg = first.dialog("About n7e_pad");
-    let second = Pad::launch_with_key(&format!("\"{}\"", a.display()), Some(&key));
+    let second = i.launch(&quoted(&a), Some(&key));
     second.wait_visible();
     assert_eq!(second.title(), "a.txt - n7e_pad");
     second.close_discarding();
