@@ -1,17 +1,8 @@
-# Build and test on every push to main and every pull request.
-#
-# Matches the local toolchain (CLAUDE.md §3): stable Rust, x86_64-pc-windows-gnu,
-# no MSVC. Docs-only changes are skipped.
-#
-# Test layers (CLAUDE.md §6):
-#   unit + fuzz  src/tests/   pure logic, encodings, settings; randomised properties
-#   vim engine   plugins/vim/src/engine.rs   key sequences against a plain buffer
-#   line numbers plugins/lines/src/lib.rs    pure helpers (digits, line starts)
-#   end-to-end   tests/gui.rs drives the real exe with window messages; it builds
-#                the plugin DLLs itself (tests/common/mod.rs, plugin_build_dir)
-#   monkey       tests/monkey.rs random keystrokes and commands against the exe
-# Everything runs twice: debug (overflow checks on) and release (what ships).
-# fuzz.yml runs much longer randomised campaigns nightly.
+# Build and test on every push to main and every pull request (GitHub).
+# The build and test steps are in tools/ci.ps1, shared with Forgejo's copy of this
+# workflow (.forgejo/workflows/ci.yml). The two differ only in the artifact upload:
+# GitHub refuses upload-artifact v3, and v4 and later refuse any server but github.com.
+# Docs-only changes are skipped.
 name: CI
 
 on:
@@ -29,84 +20,20 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-  TOOLCHAIN: stable-x86_64-pc-windows-gnu
-  RUSTFLAGS: -D warnings
-  RUST_BACKTRACE: 1
-
 jobs:
   test:
     name: Build and test (windows-gnu)
     runs-on: windows-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: pwsh
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install Rust (GNU toolchain)
-        run: |
-          rustup toolchain install $env:TOOLCHAIN --profile minimal
-          rustup override set $env:TOOLCHAIN
-          rustc --version --verbose
+      - name: Build and test
+        shell: pwsh
+        run: ./tools/ci.ps1
 
-      # One cargo command per step: a pwsh step fails only on its last command.
-      - name: Unit and fuzz tests (debug, overflow checks)
-        run: cargo test --locked --bin n7e_pad
-
-      - name: Plugin tests and Vim fuzz (debug, overflow checks)
-        run: cargo test --locked -p n7e_vim -p n7e_lines -p n7e_move_lines
-
-      - name: End-to-end tests (debug build of the exe)
-        run: cargo test --locked --test gui --test monkey --test watch
-
-      - name: All tests (release build)
-        # The seed is random here so every run explores new inputs; it is
-        # printed with any failure for replay (N7E_FUZZ_SEED=<seed>).
-        env:
-          N7E_FUZZ_SEED: random
-          N7E_FUZZ_ITERS: '50000'
-        run: cargo test --release --locked
-
-      - name: Release build
-        # Default workspace members: n7e_pad.exe, plugins/vim -> vim.dll, plugins/lines -> lines.dll, plugins/move_lines -> move_lines.dll and plugins/sessions -> sessions.dll.
-        run: cargo build --release --locked
-
-      - name: Check startup imports
-        # CLAUDE.md §5: comdlg32 and shell32 must load lazily, so their names
-        # may appear only as UTF-16 strings (LoadLibraryExW), never as ASCII
-        # import-table entries.
-        run: |
-          $exe = 'target/release/n7e_pad.exe'
-          $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($exe))
-          $bad = [regex]::Matches($text, '(?i)(comdlg32|shell32)\.dll') | ForEach-Object Value
-          if ($bad) { Write-Error "Static import found: $($bad -join ', ')"; exit 1 }
-          "{0:N0} bytes, no static comdlg32/shell32 import" -f (Get-Item $exe).Length
-
-      - name: Startup time
-        # Informational: the runner's timings are noisy, so this never fails.
-        run: ./tools/bench.ps1 -Exe target/release/n7e_pad.exe -Runs 15
-
-      # upload-artifact v4+ refuses any server but github.com (GHESNotSupportedError),
-      # so Forgejo gets v3, which its artifact API supports. Keep the two `with:` in step.
       - name: Upload build
-        if: github.server_url == 'https://github.com'
         uses: actions/upload-artifact@v7
-        with:
-          name: n7e_pad-${{ github.sha }}
-          path: |
-            target/release/n7e_pad.exe
-            target/release/vim.dll
-            target/release/lines.dll
-            target/release/move_lines.dll
-            target/release/sessions.dll
-          retention-days: 14
-
-      - name: Upload build (Forgejo)
-        if: github.server_url != 'https://github.com'
-        uses: actions/upload-artifact@v3
         with:
           name: n7e_pad-${{ github.sha }}
           path: |
