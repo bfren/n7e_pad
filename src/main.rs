@@ -78,6 +78,8 @@ const WM_CHECK_FILE: u32 = WM_APP + 1;
 const WM_OPEN_FORWARDED: u32 = WM_APP + 2;
 /// `WM_COPYDATA`'s `dwData` for a file handed over by another n7e pad (issue 45).
 const COPYDATA_OPEN: usize = 0x6E37_0045;
+/// Retries `WM_OPEN_FORWARDED` while the window is busy.
+const TIMER_FORWARDED: usize = 0x45;
 
 const APP_NAME: &str = "n7e_pad";
 
@@ -2003,10 +2005,11 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         // 0 (busy, another config, bad data) makes the sender open a window of its own.
         WM_COPYDATA => {
             let cds = &*(l as *const COPYDATASTRUCT);
-            let busy = a.in_plugin || IsWindowEnabled(h) == 0 || IsWindowVisible(h) == 0;
-            if busy || cds.dwData != COPYDATA_OPEN || cds.lpData.is_null() { return 0; }
+            if busy() || IsWindowVisible(h) == 0 || cds.dwData != COPYDATA_OPEN || cds.lpData.is_null() { return 0; }
             let data = core::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
             let Some(path) = settings::path().and_then(|c| logic::forwarded_path(data, &c[..c.len() - 1])) else { return 0 };
+            // Last, as it can't be undone: wParam is the sender's process id.
+            if !take_claim(w as u32) { return 0; }
             a.forwarded.push(path);
             // Opened from the queue, so the sender isn't kept waiting on a load or a prompt.
             PostMessageW(h, WM_OPEN_FORWARDED, 0, 0);
@@ -2016,7 +2019,15 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             1
         }
         WM_OPEN_FORWARDED => {
+            // A dialog, menu or plugin callback started since the file was taken: try again later.
+            if busy() { SetTimer(h, TIMER_FORWARDED, 250, null()); return 0; }
+            // A cancelled "Cannot find ... create?" just leaves the window as it was.
             for p in core::mem::take(&mut app().forwarded) { open_from_cmdline(p); }
+            0
+        }
+        WM_TIMER if w == TIMER_FORWARDED => {
+            KillTimer(h, TIMER_FORWARDED);
+            PostMessageW(h, WM_OPEN_FORWARDED, 0, 0);
             0
         }
         WM_DPICHANGED => {
@@ -2114,6 +2125,11 @@ fn forward(path: &[u16]) -> bool {
     let Some(config) = settings::path() else { return false };
     let msg = logic::forward_message(&config[..config.len() - 1], path);
     let cds = COPYDATASTRUCT { dwData: COPYDATA_OPEN, cbData: (msg.len() * 2) as u32, lpData: msg.as_ptr().cast() };
+    let me = unsafe { GetCurrentProcessId() };
+    // The file, as a count of one: a window takes it before saying yes, and this
+    // process takes it back before giving up. A message that times out may still
+    // be handled; the window then finds it gone, so the file never opens twice.
+    let mut claim = 0;
     let mut tried = Vec::new();
     let mut h = 0;
     loop {
@@ -2122,12 +2138,16 @@ fn forward(path: &[u16]) -> bool {
         if next == 0 {
             // The window counted from closed meanwhile, which ends the search early: start again.
             if h != 0 && unsafe { IsWindow(h) } == 0 { h = 0; continue; }
-            return false;
+            break;
         }
         h = next;
         // One still starting, or closing, can't answer yet.
         if tried.contains(&h) || unsafe { IsWindowVisible(h) } == 0 { continue; }
         tried.push(h);
+        if claim == 0 {
+            claim = unsafe { CreateSemaphoreW(null_mut(), 1, 1, claim_name(me).as_ptr()) };
+            if claim == 0 { return false; }
+        }
         let mut pid = 0;
         let mut took = 0;
         unsafe {
@@ -2135,10 +2155,37 @@ fn forward(path: &[u16]) -> bool {
             // It can't take the foreground itself; this process, just started, may give it.
             AllowSetForegroundWindow(pid);
             // A hung window answers 0 at once; a busy one gets two seconds.
-            SendMessageTimeoutW(h, WM_COPYDATA, 0, &cds as *const _ as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &mut took);
+            SendMessageTimeoutW(h, WM_COPYDATA, me as WPARAM, &cds as *const _ as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &mut took);
         }
-        if took == 1 { return true; }
+        if took == 1 { break; }
     }
+    if claim == 0 { return false; }
+    // Still there (no window took it, even too late to answer): it is this process's to open.
+    let mine = unsafe { WaitForSingleObject(claim, 0) } == 0;
+    unsafe { CloseHandle(claim) };
+    !mine
+}
+
+/// The name of the claim `forward` makes on the file it hands over.
+fn claim_name(pid: u32) -> Vec<u16> { format!("Local\\n7e_pad_open_{pid}\0").encode_utf16().collect() }
+
+/// Take the claim of process `pid` on the file it is handing over: false if
+/// it gave up meanwhile (or there is none).
+fn take_claim(pid: u32) -> bool {
+    let s = unsafe { OpenSemaphoreW(SYNCHRONIZE, 0, claim_name(pid).as_ptr()) };
+    if s == 0 { return false; }
+    let taken = unsafe { WaitForSingleObject(s, 0) } == 0;
+    unsafe { CloseHandle(s) };
+    taken
+}
+
+/// Not the moment to open a document: a plugin callback, a modal dialog (the
+/// window is disabled) or a menu is running.
+fn busy() -> bool {
+    let mut gui: GUITHREADINFO = unsafe { core::mem::zeroed() };
+    gui.cbSize = core::mem::size_of::<GUITHREADINFO>() as u32;
+    let in_menu = unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &mut gui) } != 0 && gui.flags & GUI_INMENUMODE != 0;
+    app().in_plugin || unsafe { IsWindowEnabled(app().hwnd) } == 0 || in_menu
 }
 
 fn main() {

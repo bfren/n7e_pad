@@ -136,6 +136,9 @@ extern "system" {
     fn CloseHandle(h: isize) -> i32;
     fn GetShortPathNameW(path: *const u16, out: *mut u16, n: u32) -> u32;
     fn GetLongPathNameW(path: *const u16, out: *mut u16, n: u32) -> u32;
+    fn OpenThread(access: u32, inherit: i32, tid: u32) -> isize;
+    fn SuspendThread(h: isize) -> u32;
+    fn ResumeThread(h: isize) -> u32;
 }
 
 /// An existing `p` spelt with 8.3 short names, or with long ones (as n7e pad
@@ -179,6 +182,7 @@ pub const EM_LINESCROLL: u32 = 0x00B6;
 pub const EM_GETFIRSTVISIBLELINE: u32 = 0x00CE;
 pub const DM_GETDEFID: u32 = 0x0400;
 pub const SW_MINIMIZE: i32 = 6;
+pub const SW_HIDE: i32 = 0;
 pub const SW_SHOWNOACTIVATE: i32 = 4;
 
 pub const IDOK: i32 = 1;
@@ -330,6 +334,21 @@ impl Mapped {
 }
 impl Drop for Mapped {
     fn drop(&mut self) { unsafe { UnmapViewOfFile(self.view); CloseHandle(self.map); } }
+}
+
+/// A window's thread suspended while it lives: the window looks busy (not yet
+/// hung, which takes 5 s) to anything sending it a message.
+pub struct Frozen(isize);
+impl Frozen {
+    pub fn new(h: HWND) -> Frozen {
+        let tid = unsafe { GetWindowThreadProcessId(h, std::ptr::null_mut()) };
+        let t = unsafe { OpenThread(0x0002 /* THREAD_SUSPEND_RESUME */, 0, tid) };
+        assert!(t != 0 && unsafe { SuspendThread(t) } != u32::MAX, "suspend the window's thread");
+        Frozen(t)
+    }
+}
+impl Drop for Frozen {
+    fn drop(&mut self) { unsafe { ResumeThread(self.0); CloseHandle(self.0); } }
 }
 
 /// Denies everyone the right to list `dir` (only the folder itself, not

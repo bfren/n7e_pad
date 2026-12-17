@@ -81,6 +81,53 @@ fn a_file_opened_while_a_window_is_open_goes_to_that_window() {
 }
 
 #[test]
+fn a_file_is_never_opened_twice_when_the_open_window_answers_too_late() {
+    let d = TempDir::new("handover_late");
+    let a = d.file("a.txt", b"first");
+    let key = new_key();
+    let first = Pad::launch_with_key("", Some(&key));
+    first.wait_visible();
+    let frozen = Frozen::new(first.hwnd);
+    // Past forward()'s 2 s wait for an answer: a window of its own.
+    let second = Pad::launch_with_key(&format!("\"{}\"", a.display()), Some(&key));
+    second.wait_visible();
+    assert_eq!(second.title(), "a.txt - n7e_pad");
+    drop(frozen);
+    // The message still waiting for the first window must not open the file there too.
+    assert!(first.responsive());
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(first.responsive());
+    assert_eq!(first.title(), "Untitled - n7e_pad");
+    second.close_discarding();
+    first.close_discarding();
+    config_delete(&key);
+}
+
+#[test]
+fn a_file_taken_just_before_a_dialog_opens_once_the_dialog_closes() {
+    let d = TempDir::new("handover_dialog");
+    let a = d.file("a.txt", b"first");
+    let key = new_key();
+    let first = Pad::launch_with_key("", Some(&key));
+    first.wait_visible();
+    // Frozen, the window finds the file (a sent message) before About (posted),
+    // and the open it posts itself then runs under the About box.
+    let frozen = Frozen::new(first.hwnd);
+    first.command_async(IDM_ABOUT);
+    let mut child = Pad::spawn(Path::new(env!("CARGO_BIN_EXE_n7e_pad")), &format!("\"{}\"", a.display()), &key, None, &[]);
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    drop(frozen);
+    let dlg = first.dialog("About n7e_pad");
+    assert!(wait_for("the second n7e_pad to exit", || child.try_wait().unwrap()).success());
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(first.title(), "Untitled - n7e_pad", "not opened under the dialog");
+    first.press(dlg, IDOK);
+    wait_for("a.txt shown", || (first.title() == "a.txt - n7e_pad").then_some(()));
+    first.close_discarding();
+    config_delete(&key);
+}
+
+#[test]
 fn a_file_opens_a_window_of_its_own_with_the_setting_off() {
     let d = TempDir::new("handover_off");
     let a = d.file("a.txt", b"first");
@@ -113,6 +160,14 @@ fn a_new_window_opens_without_a_file_for_another_config_or_over_a_dialog() {
     other.wait_visible();
     assert_eq!(other.title(), "a.txt - n7e_pad");
     other.close_discarding();
+    // A hidden window (one starting or closing) isn't asked.
+    first.show(SW_HIDE);
+    let second = Pad::launch_with_key(&format!("\"{}\"", a.display()), Some(&key));
+    second.wait_visible();
+    assert_eq!(second.title(), "a.txt - n7e_pad");
+    second.close_discarding();
+    first.show(SW_SHOWNOACTIVATE);
+    assert_eq!(first.title(), "Untitled - n7e_pad");
     // A window under a modal dialog doesn't take it.
     first.command_async(IDM_ABOUT);
     let dlg = first.dialog("About n7e_pad");
