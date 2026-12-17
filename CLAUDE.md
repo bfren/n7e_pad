@@ -226,7 +226,7 @@ Re-run this after any change that touches startup or loading. Adding a crate, a 
 
 ## 6. Testing
 
-`cargo test` runs these layers of automated tests (set `CARGO_TARGET_DIR` as in §3). CI (`.github/workflows/ci.yml`) runs them all on every push, in debug (overflow checks on) and in release.
+`cargo test` runs these layers of automated tests (set `CARGO_TARGET_DIR` as in §3). CI runs them all on every push, in debug (overflow checks on) and in release. The steps are in `tools/ci.ps1`, which both servers run: GitHub from `.github/workflows/ci.yml`, Forgejo from `.forgejo/workflows/ci.yml` (Forgejo reads `.forgejo/workflows` instead of `.github/workflows`, so `fuzz.yml` and `release.yml` run on GitHub only). The two workflows differ only in the artifact upload (`upload-artifact` v7 on GitHub, v3 on Forgejo: v4 and later refuse any server but github.com, and GitHub refuses v3). Add a build or test step to `tools/ci.ps1`, not to a workflow.
 
 | Layer | Where | What it covers |
 |---|---|---|
