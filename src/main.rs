@@ -163,6 +163,12 @@ pub struct App {
     plugin_menus: Vec<(HMENU, usize)>,
     /// The plugin whose callback is running (plugins.rs `each`).
     calling: usize,
+    /// The last double click in the text: its time, point and the caret it
+    /// found, for telling a triple click.
+    dbl: (u32, i32, i32, usize),
+    /// While the button is held after a double or triple click: the word or
+    /// line it selected (true: a line), which dragging extends by words or lines.
+    drag: Option<(usize, usize, bool)>,
 }
 
 /// A document in the background. A new per-document field of `App` goes here
@@ -400,6 +406,57 @@ unsafe fn line_wider(start: usize, len: usize, last: bool, page: u32, maxw: u32)
     w >= page
 }
 
+/// A button press within the double-click time and distance of the last
+/// double click (Windows reports the third click of three as a plain press).
+unsafe fn is_triple_click(l: LPARAM) -> bool {
+    let (t, x, y, _) = app().dbl;
+    (GetMessageTime() as u32).wrapping_sub(t) <= GetDoubleClickTime()
+        && ((l as i16 as i32) - x).abs() <= GetSystemMetrics(SM_CXDOUBLECLK) / 2
+        && (((l >> 16) as i16 as i32) - y).abs() <= GetSystemMetrics(SM_CYDOUBLECLK) / 2
+}
+
+/// Select the word (`logic::word_at`) or file line (`logic::line_at`) at `p`
+/// instead of the stock control's word and trailing blanks, and hold the
+/// mouse so that dragging extends the selection by words or lines.
+unsafe fn click_select(h: HWND, p: usize, line: bool) -> LRESULT {
+    let (s, e) = with_text(|t| if line { logic::line_at(t, p) } else { logic::word_at(t, p) });
+    SetCapture(h);
+    app().drag = Some((s, e, line));
+    send(h, EM_SETSEL, s, e as isize);
+    0
+}
+
+/// Dragging after a double or triple click: from the first word or line to
+/// the one under the pointer, whichever way.
+unsafe fn drag_select(h: HWND, l: LPARAM) {
+    let Some((s0, e0, line)) = app().drag else { return };
+    let mut r = RECT::default();
+    GetClientRect(h, &mut r);
+    let (x, y) = (l as i16 as i32, (l >> 16) as i16 as i32);
+    // shortcut: scrolls a line per mouse move outside the text, not on a timer
+    // while the mouse rests there as the stock control does; add one if missed.
+    if y < 0 || y >= r.bottom { edit_query(EM_LINESCROLL, 0, if y < 0 { -1 } else { 1 }); }
+    let (x, y) = (x.clamp(0, (r.right - 1).max(0)), y.clamp(0, (r.bottom - 1).max(0)));
+    let q = char_from_pos(x, y);
+    let (s, e) = with_text(|t| if line { logic::line_at(t, q) } else { logic::word_at(t, q) });
+    let (anchor, caret) = if s < s0 { (e0, s) } else { (s0, e.max(e0)) };
+    send(h, EM_SETSEL, anchor, caret as isize);
+    send(h, EM_SCROLLCARET, 0, 0);
+}
+
+/// The position nearest a point in the control. EM_CHARFROMPOS gives the
+/// position and its row in 16 bits each; the rows on screen and the row's
+/// start settle the high bits.
+unsafe fn char_from_pos(x: i32, y: i32) -> usize {
+    let v = edit_query(EM_CHARFROMPOS, 0, ((y as u32) << 16 | x as u32 & 0xFFFF) as LPARAM) as u32;
+    let top = edit_query(EM_GETFIRSTVISIBLELINE, 0, 0) as usize;
+    let row = top + ((v >> 16).wrapping_sub(top as u32) & 0xFFFF) as usize;
+    let start = edit_query(EM_LINEINDEX, row, 0).max(0) as usize;
+    // shortcut: wrong past 65,535 characters into one row (an unwrapped huge
+    // line); compare with the row's on-screen start if that ever matters.
+    start + ((v & 0xFFFF).wrapping_sub(start as u32) & 0xFFFF) as usize
+}
+
 /// Which scroll bars have something to scroll: (vertical, horizontal).
 fn scroll_needed() -> (bool, bool) {
     let a = app();
@@ -453,6 +510,17 @@ unsafe extern "system" fn edit_subclass(h: HWND, m: u32, w: WPARAM, l: LPARAM) -
             forget_undo();
             return r;
         }
+        // A double click selects the word, a triple click the line (`click_select`).
+        // The caret is where the first click put it.
+        WM_LBUTTONDBLCLK => {
+            let p = edit_query(EM_GETCARETINDEX, 0, 0) as usize;
+            a.dbl = (GetMessageTime() as u32, l as i16 as i32, (l >> 16) as i16 as i32, p);
+            return click_select(h, p, false);
+        }
+        WM_LBUTTONDOWN if a.edit_depth == 0 && is_triple_click(l) => return click_select(h, a.dbl.3, true),
+        WM_MOUSEMOVE if a.drag.is_some() => { drag_select(h, l); return 0; }
+        WM_LBUTTONUP if a.drag.is_some() => { a.drag = None; ReleaseCapture(); return 0; }
+        WM_CAPTURECHANGED => a.drag = None,
         // Moving the caret ends a run of typing: what is typed next is a new step.
         WM_LBUTTONDOWN | EM_SETSEL if a.edit_depth == 0 => a.undo.seal(),
         WM_KEYDOWN if a.edit_depth == 0 && (VK_PRIOR..=VK_DOWN).contains(&w) => a.undo.seal(),
@@ -2058,7 +2126,7 @@ fn main() {
             caret_block: false, bars: (true, true), changed: false, wide_line: (0, 0), hbar_stuck: false, disk: None, watcher: None, active: false,
             minimized: false, recheck: false, loaded_in_plugin: false,
             undo: undo::History::default(), undo_busy: false, sel_before: None,
-            docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0,
+            docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0, dbl: (0, 0, 0, 0), drag: None,
         });
         let a = app();
 

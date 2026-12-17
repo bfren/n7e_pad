@@ -239,6 +239,11 @@ extern "system" {
     pub fn GetWindowLongPtrW(h: HWND, i: i32) -> isize;
     pub fn GetScrollInfo(h: HWND, bar: i32, si: *mut SCROLLINFO) -> BOOL;
     pub fn GetSystemMetricsForDpi(i: i32, dpi: u32) -> i32;
+    pub fn GetSystemMetrics(i: i32) -> i32;
+    pub fn SetCapture(h: HWND) -> HWND;
+    pub fn ReleaseCapture() -> BOOL;
+    pub fn GetMessageTime() -> i32;
+    pub fn GetDoubleClickTime() -> u32;
     pub fn RegisterWindowMessageW(s: *const u16) -> u32;
     pub fn IsClipboardFormatAvailable(f: u32) -> BOOL;
     pub fn GetDlgItem(h: HWND, id: i32) -> HWND;
@@ -569,6 +574,14 @@ pub const WHEEL_DELTA: i32 = 120;
 pub const EM_LINESCROLL: u32 = 0x00B6;
 pub const EM_GETFIRSTVISIBLELINE: u32 = 0x00CE;
 pub const EM_POSFROMCHAR: u32 = 0x00D6;
+// Double and triple clicks in the text.
+pub const EM_CHARFROMPOS: u32 = 0x00D7;
+pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_LBUTTONUP: u32 = 0x0202;
+pub const WM_LBUTTONDBLCLK: u32 = 0x0203;
+pub const WM_CAPTURECHANGED: u32 = 0x0215;
+pub const SM_CXDOUBLECLK: i32 = 36;
+pub const SM_CYDOUBLECLK: i32 = 37;
 pub const SS_ICON: u32 = 3;
 pub const STM_SETICON: u32 = 0x0170;
 pub const SPI_GETCARETWIDTH: u32 = 0x2006;

@@ -234,6 +234,25 @@ fn fuzz_prev_word_start() {
 }
 
 #[test]
+fn fuzz_word_and_line_at() {
+    let mut r = rng("word_line_at");
+    let nl = |u: u16| u == b'\r' as u16 || u == b'\n' as u16;
+    for i in 0..iters() {
+        let t = units(&mut r, 30);
+        let p = r.below(t.len() + 1);
+        let (s, e) = word_at(&t, p);
+        assert!(s <= p && p <= e && e <= t.len(), "case {i}: word {s}..{e} misses {p} in {t:?}");
+        assert!(!t[s..e].iter().any(|&u| nl(u)), "case {i}: word takes a line break");
+        let (s, e) = line_at(&t, p);
+        assert!(s <= p && p <= e && e <= t.len(), "case {i}: line {s}..{e} in {t:?}");
+        assert!(s == 0 || nl(t[s - 1]), "case {i}: line starts mid-line");
+        assert!(e == t.len() || nl(t[e - 1]), "case {i}: line ends mid-line");
+        let breaks = t[s..e].iter().position(|&u| nl(u)).map_or(0, |k| e - s - k);
+        assert!(breaks <= 2 && (breaks < 2 || t[e - 2..e] == [b'\r' as u16, b'\n' as u16]), "case {i}: {t:?} {s}..{e}");
+    }
+}
+
+#[test]
 fn fuzz_shift_matches_reference() {
     let mut r = rng("shift");
     // Mostly blanks and line breaks, so lines are often indented, sometimes by more than one tab stop.
