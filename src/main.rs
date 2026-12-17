@@ -1261,6 +1261,7 @@ fn stash_current() {
     a.undo.end_group();
     a.undo.seal(); // typing on coming back is a new step
     a.watcher = None;
+    a.dbl.0 = a.dbl.0.wrapping_sub(u32::MAX / 2); // a click on the next document is no triple click
     unsafe {
         ShowWindow(a.edit, SW_HIDE);
         // Only the shown control has the original's id, for GetDlgItem and UI Automation.
