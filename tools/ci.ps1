@@ -43,7 +43,7 @@ Step 'Install Rust (GNU toolchain)' {
 Step 'Unit and fuzz tests (debug, overflow checks)' { cargo test --locked --bin n7e_pad }
 
 Step 'Plugin tests and Vim fuzz (debug, overflow checks)' {
-    cargo test --locked -p n7e_vim -p n7e_lines -p n7e_move_lines
+    cargo test --locked -p n7e_vim -p n7e_lines -p n7e_move_lines -p n7e_regex
 }
 
 Step 'End-to-end tests (debug build of the exe)' {
@@ -59,8 +59,8 @@ Step 'All tests (release build)' {
     Remove-Item Env:N7E_FUZZ_SEED, Env:N7E_FUZZ_ITERS
 }
 
-# Default workspace members: n7e_pad.exe, vim.dll, lines.dll, move_lines.dll and
-# sessions.dll. The workflows upload these.
+# Default workspace members: n7e_pad.exe, vim.dll, lines.dll, move_lines.dll,
+# regex.dll and sessions.dll. The workflows upload these.
 Step 'Release build' { cargo build --release --locked }
 
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }

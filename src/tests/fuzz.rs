@@ -370,7 +370,7 @@ fn fuzz_zoom() {
 fn fuzz_config_file() {
     use crate::settings::merge;
     let mut r = rng("config");
-    let names = ["font", "font_size", "word_wrap", "Window_X", "find_up", "find_match_case", "status_bar", "Tabs_To_Spaces", "other", "#", ";", "["];
+    let names = ["font", "font_size", "word_wrap", "Window_X", "find_up", "find_match_case", "Find_Mode", "status_bar", "Tabs_To_Spaces", "other", "#", ";", "["];
     for i in 0..iters() {
         // Junk the file may hold: comments, known and unknown names with any values, odd spacing.
         let mut old = String::new();
@@ -396,7 +396,7 @@ fn fuzz_config_file() {
             s.face = Settings::parse(&format!("font={t}")).face;
         }
         s.wrap = r.chance(2); s.status_bar = r.chance(2); s.maximized = r.chance(2); s.tabs_to_spaces = r.chance(2);
-        s.find_used = r.chance(2); s.match_case = r.chance(2);
+        s.find_used = r.chance(2); s.match_case = r.chance(2); s.find_mode = r.chance(2);
 
         let list = s.changes(&loaded);
         let new = merge(&old, &list);

@@ -89,6 +89,27 @@ fn matches_at_bounds() {
     assert!(matches_at(&t, 3, &[], None));
 }
 
+/// Replace All through a search mode, here one that matches every run of
+/// `x`s, empty ones too (as a regex `x*` would), with "-".
+#[test]
+fn replace_matches_moves_past_empty_matches() {
+    let run = |t: &[u16], from: usize, not_empty: bool| {
+        let mut i = from;
+        loop {
+            let mut j = i;
+            while j < t.len() && t[j] == b'x' as u16 { j += 1; }
+            if !(not_empty && i == from && j == from) { return Some((i, j, w("-"))); }
+            if i == t.len() { return None; }
+            i += 1;
+        }
+    };
+    let text = w("axxb");
+    let (out, n) = replace_matches(&text, |from, ne| run(&text, from, ne)).unwrap();
+    // Empty before a, the xs, none where they ended (as Rust's regex), empty at the end.
+    assert_eq!((String::from_utf16(&out).unwrap(), n), ("-a-b-".into(), 3));
+    assert!(replace_matches(&w("abc"), |_, _| None).is_none());
+}
+
 #[test]
 fn replace_all_basic() {
     let (out, n) = replace_all(&w("a.b.c"), &w("."), &w("::"), None).unwrap();
@@ -544,14 +565,14 @@ fn config_file_parses_every_setting() {
     let s = Settings::parse(
         "font=Courier New\nfont_size=10.5\nfont_weight=700\nfont_italic=true\nfont_charset=0\n\
          font_pitch_and_family=2\nword_wrap=true\nstatus_bar=false\ntabs_to_spaces=off\nwindow_x=-8\nwindow_y=20\n\
-         window_width=800\nwindow_height=600\nwindow_maximized=yes\nfind_up=1\nfind_wrap_around=on\nfind_match_case=TRUE\n");
+         window_width=800\nwindow_height=600\nwindow_maximized=yes\nfind_up=1\nfind_wrap_around=on\nfind_match_case=TRUE\nfind_mode=yes\n");
     assert_eq!(face_of(&s), "Courier New");
     assert_eq!((s.point10, s.weight, s.italic, s.charset, s.pitch), (105, 700, 1, 0, 2));
     assert!(s.wrap && !s.status_bar && !s.tabs_to_spaces && s.maximized);
     assert_eq!(s.in_file, (1 << crate::settings::NAMES.len()) - 1, "every name known");
     assert!(Settings::default().tabs_to_spaces, "on unless the file says otherwise");
     assert_eq!((s.x, s.y, s.w, s.h), (-8, 20, 800, 600));
-    assert!(s.reverse && s.wrap_around && s.match_case);
+    assert!(s.reverse && s.wrap_around && s.match_case && s.find_mode);
     assert!(!s.find_used, "only Find or Replace sets that");
 }
 
@@ -601,7 +622,7 @@ fn config_file_round_trips() {
     for (i, c) in "Café".encode_utf16().enumerate() { s.face[i] = c; }
     (s.point10, s.weight, s.italic, s.wrap, s.status_bar, s.tabs_to_spaces) = (95, 300, 1, true, false, false);
     (s.x, s.y, s.w, s.h, s.maximized) = (-8, 7, 640, 480, true);
-    (s.reverse, s.wrap_around, s.match_case, s.find_used) = (true, false, true, true);
+    (s.reverse, s.wrap_around, s.match_case, s.find_mode, s.find_used) = (true, false, true, true, true);
     let text = crate::settings::merge("", &s.changes(&Settings::default()));
     assert!(text.starts_with("# n7e pad settings"), "a new file says what it is:\n{text}");
     let back = Settings::parse(&text);
@@ -665,7 +686,7 @@ fn config_save_leaves_deleted_lines_deleted() {
     let mut text = full.replace("font_size=11", "font_size=14");
     text.push_str("word_wrap=true\r\n");
     let loaded = Settings::parse(&text);
-    assert_eq!(loaded.in_file, (1 << (NAMES.len() - 3)) - 1, "every setting but the Find options named");
+    assert_eq!(loaded.in_file, (1 << (NAMES.len() - 4)) - 1, "every setting but the Find options named");
     let mut now = loaded.clone();
 
     let without = text.replace("font_size=14\r\n", "");

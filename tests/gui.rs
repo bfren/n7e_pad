@@ -1095,6 +1095,183 @@ fn find_wraps_around_when_enabled() {
     config_delete(&key);
 }
 
+// ---------------------------------------------------------------- regex mode (regex.dll)
+
+const ID_FIND_MODE: i32 = 0x7E00;
+
+fn regex_dll() -> (&'static str, Vec<u8>) { ("regex.dll", std::fs::read(plugin_dll("regex")).unwrap()) }
+
+/// Open Find (or Replace), tick Regex mode as the user would, type `pattern`.
+fn regex_dialog(pad: &Pad, replace: bool, pattern: &str) -> HWND {
+    pad.command_async(if replace { IDM_REPLACE } else { IDM_FIND });
+    let dlg = pad.dialog(if replace { "Replace" } else { "Find" });
+    let b = dlg_item(dlg, ID_FIND_MODE);
+    assert_ne!(b, 0, "the Regex mode box");
+    send(b, BM_SETCHECK, 1, 0);
+    pad.press(dlg, ID_FIND_MODE); // the BN_CLICKED a click sends
+    set_text(dlg_item(dlg, FIND_EDIT), pattern);
+    dlg
+}
+
+fn close_dialog(pad: &Pad, dlg: HWND, title: &str) {
+    pad.press(dlg, IDCANCEL);
+    wait_for("dialog closed", || pad.find_dialog(title).is_none().then_some(()));
+}
+
+/// Without regex.dll the dialogs have no Regex mode box, and a saved
+/// `find_mode=true` changes nothing: Find is plain text.
+#[test]
+fn without_the_regex_plugin_find_is_plain_text() {
+    let key = new_key();
+    config_set(&key, "find_mode", "true");
+    let d = TempDir::new("noregex");
+    let pad = Pad::launch_with_key(&format!("\"{}\"", d.file("f.txt", b"abc a.c").display()), Some(&key));
+    pad.wait_visible();
+    pad.set_sel(4, 7); // seeds the Find box with "a.c"
+    for (cmd, title) in [(IDM_FIND, "Find"), (IDM_REPLACE, "Replace")] {
+        pad.command_async(cmd);
+        let dlg = pad.dialog(title);
+        assert_eq!(dlg_item(dlg, ID_FIND_MODE), 0, "no box in {title}");
+        close_dialog(&pad, dlg, title);
+    }
+    pad.set_sel(0, 0);
+    pad.command(IDM_FINDNEXT);
+    assert_eq!(pad.sel(), (4, 7), "the dot is a dot");
+    pad.close_discarding();
+    config_delete(&key);
+}
+
+/// Find Next and Find Previous with Regex mode ticked, Match case, an
+/// invalid pattern, and the box remembered as `find_mode`.
+#[test]
+fn regex_mode_finds_matches() {
+    let inst = Install::new("regexfind", &[regex_dll()]);
+    let key = new_key();
+    let pad = inst.launch("", Some(&key));
+    pad.wait_visible();
+    set_text(pad.edit(), "cat1 Cat22 cat333");
+    pad.set_sel(0, 0);
+    let dlg = regex_dialog(&pad, false, r"cat\d+");
+    pad.press(dlg, IDOK);
+    wait_for("first match", || (pad.sel() == (0, 4)).then_some(()));
+    pad.press(dlg, IDOK);
+    wait_for("Cat22, case ignored", || (pad.sel() == (5, 10)).then_some(()));
+    close_dialog(&pad, dlg, "Find");
+    pad.command(IDM_FINDNEXT);
+    assert_eq!(pad.sel(), (11, 17), "the whole number, greedy");
+    pad.command(IDM_FINDPREV);
+    assert_eq!(pad.sel(), (5, 10));
+
+    // Match case: Cat22 is passed over.
+    pad.command_async(IDM_FIND);
+    let dlg = pad.dialog("Find");
+    assert_eq!(send(dlg_item(dlg, ID_FIND_MODE), BM_GETCHECK, 0, 0), 1, "still ticked");
+    let case = descendants(dlg).into_iter().find(|&h| try_get_text(h).is_some_and(|s| s.replace('&', "") == "Match case"))
+        .expect("Match case box");
+    send(case, BM_SETCHECK, 1, 0);
+    set_text(dlg_item(dlg, FIND_EDIT), r"cat\d+"); // the selection seeded "Cat22"
+    pad.set_sel(0, 0);
+    pad.press(dlg, IDOK);
+    pad.press(dlg, IDOK);
+    wait_for("cat333", || (pad.sel() == (11, 17)).then_some(()));
+
+    // An invalid pattern says why, and the selection stays.
+    set_text(dlg_item(dlg, FIND_EDIT), "cat(");
+    pad.press(dlg, IDOK);
+    let (h, msg) = pad.message_box();
+    assert_eq!(msg, "Invalid regular expression: a ( has no ).");
+    pad.press(h, IDCANCEL);
+    wait_for("message closed", || (!pad.has_message_box()).then_some(()));
+    assert_eq!(pad.sel(), (11, 17));
+    close_dialog(&pad, dlg, "Find");
+    pad.close_discarding();
+    assert_eq!(config_get(&key, "find_mode").as_deref(), Some("true"), "the box is remembered");
+
+    // Next time it comes up ticked; unticking it is remembered too.
+    let pad = inst.launch("", Some(&key));
+    pad.wait_visible();
+    pad.command_async(IDM_REPLACE);
+    let dlg = pad.dialog("Replace");
+    let b = dlg_item(dlg, ID_FIND_MODE);
+    assert_eq!(send(b, BM_GETCHECK, 0, 0), 1, "ticked from find_mode");
+    send(b, BM_SETCHECK, 0, 0);
+    pad.press(dlg, ID_FIND_MODE);
+    close_dialog(&pad, dlg, "Replace");
+    pad.close_discarding();
+    assert_eq!(config_get(&key, "find_mode").as_deref(), Some("false"));
+    config_delete(&key);
+}
+
+/// Replace and Replace All with groups in Replace with; Replace All is one
+/// undo step, and empty matches move on.
+#[test]
+fn regex_mode_replaces_with_groups() {
+    let inst = Install::new("regexreplace", &[regex_dll()]);
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    set_text(pad.edit(), "Smith, John\r\nDoe, Jane\r\n");
+    pad.set_sel(0, 0);
+    let dlg = regex_dialog(&pad, true, r"(\w+), (\w+)");
+    set_text(dlg_item(dlg, REPLACE_EDIT), "$2 $1 ($$)");
+    // The caret isn't a match: Replace only finds the first.
+    pad.press(dlg, REPLACE_ONE);
+    wait_for("first match", || (pad.sel() == (0, 11)).then_some(()));
+    pad.press(dlg, REPLACE_ONE);
+    wait_for("replaced, next found", || (pad.text() == "John Smith ($)\r\nDoe, Jane\r\n").then_some(()));
+    assert_eq!(pad.sel(), (16, 25));
+    pad.command(IDM_UNDO);
+    assert_eq!(pad.text(), "Smith, John\r\nDoe, Jane\r\n");
+
+    pad.press(dlg, REPLACE_ALL);
+    wait_for("replace all", || (pad.text() == "John Smith ($)\r\nJane Doe ($)\r\n").then_some(()));
+    pad.command(IDM_UNDO);
+    assert_eq!(pad.text(), "Smith, John\r\nDoe, Jane\r\n", "Replace All undoes in one step");
+
+    // ^ matches at every line start, the empty line after the last break too.
+    set_text(dlg_item(dlg, FIND_EDIT), "^");
+    set_text(dlg_item(dlg, REPLACE_EDIT), "> ");
+    pad.press(dlg, REPLACE_ALL);
+    wait_for("quoted", || (pad.text() == "> Smith, John\r\n> Doe, Jane\r\n> ").then_some(()));
+    close_dialog(&pad, dlg, "Replace");
+    pad.close_discarding();
+}
+
+/// Wrap around and empty matches: Find Next on `$` goes from line end to
+/// line end and wraps to the first, Find Previous wraps to the very end, and
+/// Replace on the empty match at the caret inserts there, then moves on.
+#[test]
+fn regex_mode_wraps_and_moves_past_empty_matches() {
+    let inst = Install::new("regexwrap", &[regex_dll()]);
+    let key = new_key();
+    config_set(&key, "find_wrap_around", "true");
+    let pad = inst.launch("", Some(&key));
+    pad.wait_visible();
+    set_text(pad.edit(), "ab\r\ncd");
+    pad.set_sel(0, 0);
+    let dlg = regex_dialog(&pad, false, "$");
+    pad.press(dlg, IDOK);
+    wait_for("the first line's end", || (pad.sel() == (2, 2)).then_some(()));
+    close_dialog(&pad, dlg, "Find");
+    pad.command(IDM_FINDNEXT);
+    assert_eq!(pad.sel(), (6, 6), "on, not stuck");
+    pad.command(IDM_FINDNEXT);
+    assert_eq!(pad.sel(), (2, 2), "wrapped to the top");
+    pad.command(IDM_FINDPREV);
+    assert_eq!(pad.sel(), (6, 6), "wrapped to the very end");
+    pad.command(IDM_FINDPREV);
+    assert_eq!(pad.sel(), (2, 2));
+
+    pad.set_sel(0, 0);
+    let dlg = regex_dialog(&pad, true, "^");
+    set_text(dlg_item(dlg, REPLACE_EDIT), "> ");
+    pad.press(dlg, REPLACE_ONE);
+    wait_for("replaced", || (pad.text() == "> ab\r\ncd").then_some(()));
+    assert_eq!(pad.sel(), (6, 6), "the next line's start");
+    close_dialog(&pad, dlg, "Replace");
+    pad.close_discarding();
+    config_delete(&key);
+}
+
 #[test]
 fn go_to_line() {
     let d = TempDir::new("goto");

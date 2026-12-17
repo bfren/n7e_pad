@@ -41,5 +41,6 @@ jobs:
             target/release/vim.dll
             target/release/lines.dll
             target/release/move_lines.dll
+            target/release/regex.dll
             target/release/sessions.dll
           retention-days: 14

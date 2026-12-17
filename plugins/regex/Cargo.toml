@@ -1,0 +1,12 @@
+[package]
+name = "n7e_regex"
+version = "1.0.0"
+edition = "2021"
+description = "Regex mode for n7e pad's Find and Replace, as a plugin DLL (plugins\\regex.dll)"
+
+[lib]
+name = "regex"
+crate-type = ["cdylib"]
+
+[dependencies]
+n7e_plugin_api = { path = "../../plugin_api" }

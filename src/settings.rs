@@ -34,6 +34,9 @@ pub struct Settings {
     pub reverse: bool,
     pub wrap_around: bool,
     pub match_case: bool,
+    /// The Find dialogs' check box for a plugin's search mode (Regex mode,
+    /// with regex.dll) is ticked: v2, issue 6. Ignored without such a plugin.
+    pub find_mode: bool,
     /// Set once Find or Replace has been used. As in the original, the find
     /// options are only saved then.
     pub find_used: bool,
@@ -52,21 +55,21 @@ impl Default for Settings {
             face, point10: 110, weight: 400, italic: 0, charset: 1, pitch: 0x31,
             wrap: false, status_bar: true, tabs_to_spaces: true,
             x: CW_USEDEFAULT, y: CW_USEDEFAULT, w: CW_USEDEFAULT, h: CW_USEDEFAULT, maximized: false,
-            reverse: false, wrap_around: false, match_case: false, find_used: false, in_file: 0,
+            reverse: false, wrap_around: false, match_case: false, find_mode: false, find_used: false, in_file: 0,
         }
     }
 }
 
 /// Every setting's name, in the order `entries` gives them and a new file
 /// lists them.
-pub const NAMES: [&str; 17] = [
+pub const NAMES: [&str; 18] = [
     "font", "font_size", "font_weight", "font_italic", "font_charset", "font_pitch_and_family",
     "word_wrap", "status_bar", "tabs_to_spaces", "window_x", "window_y", "window_width", "window_height", "window_maximized",
-    "find_up", "find_wrap_around", "find_match_case",
+    "find_up", "find_wrap_around", "find_match_case", "find_mode",
 ];
 
 /// The names of the Find options, written only once Find or Replace was used.
-const FIND_NAMES: [&str; 3] = ["find_up", "find_wrap_around", "find_match_case"];
+const FIND_NAMES: [&str; 4] = ["find_up", "find_wrap_around", "find_match_case", "find_mode"];
 
 /// What a new config file starts with (its lines end as the file's do).
 const HEADER: [&str; 2] = [
@@ -127,6 +130,7 @@ impl Settings {
                 "find_up" => set!(s.reverse, flag()),
                 "find_wrap_around" => set!(s.wrap_around, flag()),
                 "find_match_case" => set!(s.match_case, flag()),
+                "find_mode" => set!(s.find_mode, flag()),
                 _ => {}
             }
         }
@@ -156,6 +160,7 @@ impl Settings {
             b(self.reverse),
             b(self.wrap_around),
             b(self.match_case),
+            b(self.find_mode),
         ];
         NAMES.into_iter().zip(values).collect()
     }

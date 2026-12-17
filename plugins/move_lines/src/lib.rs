@@ -31,6 +31,8 @@ static PLUGIN: PluginApi = PluginApi {
     on_command: None,
     on_menu: None,
     on_closing: None,
+    find_label: Utf8::EMPTY,
+    find: None,
 };
 
 /// # Safety
