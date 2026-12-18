@@ -121,7 +121,9 @@ fn a_file_taken_just_before_a_dialog_opens_once_the_dialog_closes() {
     let frozen = Frozen::new(first.hwnd);
     first.command_async(IDM_ABOUT);
     let mut child = Pad::spawn(&i.exe, &quoted(&a), &key, None, &[]);
-    std::thread::sleep(std::time::Duration::from_millis(700));
+    // Not a fixed wait from the spawn: a start under load can take longer (#82).
+    wait_for("the hand-over to start", || handing_over(child.id()).then_some(()));
+    std::thread::sleep(std::time::Duration::from_millis(300));
     drop(frozen);
     let dlg = first.dialog("About n7e_pad");
     assert!(wait_for("the second n7e_pad to exit", || child.try_wait().unwrap()).success());
@@ -2140,7 +2142,9 @@ fn close_shows_the_last_document() {
     let (h, msg) = pad.message_box();
     assert!(msg.contains("a.txt"), "{msg}");
     pad.press(h, IDNO);
-    wait_for("a closed", || (pad.text() == "b").then_some(()));
+    // On the title: polling `text()` could ask a.txt's control as it is destroyed (#82).
+    wait_for("a closed", || (pad.title() == "b.txt - n7e_pad").then_some(()));
+    assert_eq!(pad.text(), "b");
     pad.command(IDM_CLOSE);
     assert_eq!(pad.text(), "");
     assert_eq!(pad.title(), "Untitled - n7e_pad");

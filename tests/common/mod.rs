@@ -139,6 +139,16 @@ extern "system" {
     fn OpenThread(access: u32, inherit: i32, tid: u32) -> isize;
     fn SuspendThread(h: isize) -> u32;
     fn ResumeThread(h: isize) -> u32;
+    fn OpenSemaphoreW(access: u32, inherit: i32, name: *const u16) -> isize;
+}
+
+/// True once n7e pad process `pid` has started handing its file to a window:
+/// it makes this semaphore (`claim_name` in main.rs) before its first send.
+pub fn handing_over(pid: u32) -> bool {
+    let name = wz(&format!("Local\\n7e_pad_open_{pid}"));
+    let s = unsafe { OpenSemaphoreW(0x0010_0000 /* SYNCHRONIZE */, 0, name.as_ptr()) };
+    if s != 0 { unsafe { CloseHandle(s) }; }
+    s != 0
 }
 
 /// An existing `p` spelt with 8.3 short names, or with long ones (as n7e pad
@@ -338,14 +348,18 @@ impl Drop for Mapped {
 }
 
 /// A window's thread suspended while it lives: the window looks busy (not yet
-/// hung, which takes 5 s) to anything sending it a message.
-pub struct Frozen(isize);
+/// hung, which takes 5 s) to anything sending it a message. One at a time: a
+/// file handed over asks every n7e_pad window in turn and waits 2 s on a
+/// frozen one, so another test's would hold up this test's hand-over (#82).
+pub struct Frozen(isize, std::sync::MutexGuard<'static, ()>);
 impl Frozen {
     pub fn new(h: HWND) -> Frozen {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let tid = unsafe { GetWindowThreadProcessId(h, std::ptr::null_mut()) };
         let t = unsafe { OpenThread(0x0002 /* THREAD_SUSPEND_RESUME */, 0, tid) };
         assert!(t != 0 && unsafe { SuspendThread(t) } != u32::MAX, "suspend the window's thread");
-        Frozen(t)
+        Frozen(t, one)
     }
 }
 impl Drop for Frozen {
