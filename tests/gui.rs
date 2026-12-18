@@ -2921,8 +2921,10 @@ fn letting_go_of_alt_after_moving_lines_leaves_the_menu_bar_alone() {
     while pad.text() != "a\r\nd\r\nb\r\nc" && t.elapsed().as_secs() < 5 { std::thread::sleep(std::time::Duration::from_millis(20)); }
     std::thread::sleep(std::time::Duration::from_millis(300));
     let menu = in_menu_mode(&pad);
+    let active = gui_thread_info(&pad).h[0] == pad.hwnd as isize;
     if menu { post(pad.hwnd, 0x001F /* WM_CANCELMODE */, 0, 0); }
     assert_eq!(pad.text(), "a\r\nd\r\nb\r\nc");
+    assert!(active, "the window stayed active, so the check below means something (another window took the foreground meanwhile)");
     assert!(!menu, "Alt's release opened the menu bar");
     // The first Ctrl+Z then undoes the move and selects lines 2-3 again.
     post(pad.edit(), 0x0102 /* WM_CHAR */, 0x1A, 0x2C0001);
