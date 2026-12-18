@@ -9,6 +9,7 @@
 
 #[macro_use]
 mod ffi;
+mod columns;
 mod filedlg;
 mod logic;
 mod settings;
