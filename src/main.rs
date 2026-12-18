@@ -53,7 +53,7 @@ const IDM_COPY: u16 = 769;
 const IDM_PASTE: u16 = 770;
 const IDM_DELETE: u16 = 771;
 // n7e pad's own commands (v2), numbered clear of the original's.
-const IDM_OUTDENT: u16 = 1000; // Shift+Tab
+const IDM_OUTDENT: u16 = n7e_plugin_api::CMD_OUTDENT as u16; // Shift+Tab
 const IDM_REDO: u16 = 1002; // Edit > Redo
 const IDM_CLOSE: u16 = n7e_plugin_api::CMD_CLOSE as u16; // File > Close, Ctrl+F4
 const IDM_LASTDOC: u16 = n7e_plugin_api::CMD_LAST_DOC as u16; // Ctrl+Tab
@@ -1939,7 +1939,8 @@ fn command(id: u16) {
         IDM_GOTO => goto_line(),
         IDM_SELECTALL => unsafe { send(a.edit, EM_SETSEL, 0, -1); }
         IDM_TIMEDATE => insert_time_date(),
-        IDM_OUTDENT => shift_lines(false),
+        // Offered to the plugins first: Vim keys refuse it in Visual mode (#87).
+        IDM_OUTDENT => if plugins::dispatch(WM_COMMAND, IDM_OUTDENT as usize, 0).is_none() { shift_lines(false) },
         IDM_WRAP => toggle_wrap(),
         IDM_FONT => choose_font(),
         IDM_STATUSBAR => show_status(!a.s.status_bar),

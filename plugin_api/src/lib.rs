@@ -272,6 +272,11 @@ pub const CMD_LAST_DOC: u32 = 1004;
 /// File > Close, which asks to save the shown document if it has unsaved changes.
 pub const CMD_CLOSE: u32 = 1003;
 
+/// Shift+Tab, outdent the selected lines. Before it does, the host offers
+/// plugins `on_message(WM_COMMAND, CMD_OUTDENT, 0)`, as if it had been sent to
+/// the edit control; returning true stops it (Vim keys do in Visual mode).
+pub const CMD_OUTDENT: u32 = 1000;
+
 /// What a plugin offers the host.
 #[repr(C)]
 pub struct PluginApi {
@@ -381,6 +386,8 @@ pub type InitFn = unsafe extern "C" fn(host: *const HostApi, api_version: u32) -
 pub mod msg {
     pub const WM_KEYDOWN: u32 = 0x0100;
     pub const WM_CHAR: u32 = 0x0102;
+    /// Only with `CMD_OUTDENT` in `wparam`.
+    pub const WM_COMMAND: u32 = 0x0111;
     pub const WM_LBUTTONDOWN: u32 = 0x0201;
     pub const WM_LBUTTONUP: u32 = 0x0202;
     pub const VK_SHIFT: i32 = 0x10;
