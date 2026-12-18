@@ -2850,3 +2850,77 @@ fn alt_arrows_move_lines_beside_vim() {
     assert_eq!(pad.text(), "b\r\nc\r\n");
     pad.close_discarding();
 }
+
+// ---------------------------------------------------------------- double and triple click
+
+/// Post a button press and release at character `i` of the text; `dbl` makes
+/// the press a double click's second one. Posted, not sent, so that the
+/// messages carry their time (a triple click is timed) and keep their order.
+fn click(pad: &Pad, i: usize, dbl: bool) {
+    let l = point(pad, i);
+    post(pad.edit(), if dbl { 0x0203 } else { 0x0201 }, 1, l);
+    post(pad.edit(), 0x0202, 0, l);
+}
+
+/// A point just inside character `i`, as a mouse message's lParam.
+fn point(pad: &Pad, i: usize) -> isize {
+    let v = send(pad.edit(), 0x00D6 /* EM_POSFROMCHAR */, i, 0);
+    ((((v >> 16) & 0xFFFF) + 2) << 16 | ((v & 0xFFFF) + 2)) as isize
+}
+
+fn double_click(pad: &Pad, i: usize) { click(pad, i, false); click(pad, i, true); }
+
+/// The selection once it is `want`, or whatever it is after 2 s.
+fn sel_settles(pad: &Pad, want: (usize, usize)) -> (usize, usize) {
+    let start = std::time::Instant::now();
+    loop {
+        let s = pad.sel();
+        if s == want || start.elapsed() > std::time::Duration::from_secs(2) { return s; }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+}
+
+#[test]
+fn double_click_selects_a_word_and_triple_click_a_line() {
+    let pad = Pad::empty();
+    pad.wait_visible();
+    set_text(pad.edit(), "foo bar.baz  qux\r\nline two\r\n");
+    double_click(&pad, 5);
+    assert_eq!(sel_settles(&pad, (4, 7)), (4, 7), "the word, with no space after it");
+    click(&pad, 5, false);
+    assert_eq!(sel_settles(&pad, (0, 18)), (0, 18), "the third click: the line and its break");
+    pad.set_sel(0, 0);
+    double_click(&pad, 12);
+    assert_eq!(sel_settles(&pad, (11, 13)), (11, 13), "a run of blanks");
+    // Dragging after a double click extends by words.
+    pad.set_sel(0, 0);
+    click(&pad, 1, false);
+    post(pad.edit(), 0x0203, 1, point(&pad, 1));
+    post(pad.edit(), 0x0200, 1, point(&pad, 14));
+    post(pad.edit(), 0x0202, 0, point(&pad, 14));
+    assert_eq!(sel_settles(&pad, (0, 16)), (0, 16), "from foo to qux, whole words");
+    assert_eq!(pad.caret(), 16);
+    assert_eq!(pad.text(), "foo bar.baz  qux\r\nline two\r\n");
+
+    // With Word Wrap a triple click takes the file's line, not the row.
+    pad.command(32);
+    let long = "word ".repeat(80);
+    set_text(pad.edit(), &format!("{long}\r\nnext"));
+    double_click(&pad, 302);
+    click(&pad, 302, false);
+    assert_eq!(sel_settles(&pad, (0, 402)), (0, 402));
+    pad.close_discarding();
+}
+
+#[test]
+fn double_click_selects_a_word_for_vim_keys() {
+    let inst = Install::with_vim("dblclickvim");
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    set_text(pad.edit(), "foo bar baz");
+    double_click(&pad, 5);
+    assert_eq!(sel_settles(&pad, (4, 7)), (4, 7));
+    pad.type_text("d");
+    assert_eq!(pad.text(), "foo  baz", "Visual mode's d takes the word alone");
+    pad.close_discarding();
+}

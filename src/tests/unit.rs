@@ -167,6 +167,39 @@ fn prev_word() {
     assert_eq!(pws("über", 4), 0, "non-ASCII counts as a word character");
 }
 
+// ---------------------------------------------------------------- double and triple click
+
+#[test]
+fn word_at_picks_the_run_clicked() {
+    let wa = |s: &str, p| word_at(&w(s), p);
+    assert_eq!(wa("foo bar", 1), (0, 3), "no trailing space");
+    assert_eq!(wa("foo bar", 3), (0, 3), "right after a word: that word");
+    assert_eq!(wa("foo bar", 4), (4, 7));
+    assert_eq!(wa("foo   bar", 4), (3, 6), "a run of blanks");
+    assert_eq!(wa("a.,b", 2), (1, 3), "a run of punctuation");
+    assert_eq!(wa("x.y", 1), (0, 1), "a word beats the punctuation after it");
+    assert_eq!(wa("snake_case1 x", 5), (0, 11));
+    assert_eq!(wa("über straße", 7), (5, 11), "non-ASCII counts as a word character");
+    assert_eq!(wa("ab \r\ncd", 3), (2, 3), "at a line's end: the blank before it");
+    assert_eq!(wa("ab\r\ncd", 2), (0, 2));
+    assert_eq!(wa("ab\r\n\r\ncd", 4), (4, 4), "an empty line selects nothing");
+    assert_eq!(wa("", 0), (0, 0));
+    assert_eq!(wa("abc", 99), (0, 3), "past the end is clamped");
+}
+
+#[test]
+fn line_at_takes_the_break() {
+    let la = |s: &str, p| line_at(&w(s), p);
+    assert_eq!(la("one\r\ntwo\r\n", 6), (5, 10));
+    assert_eq!(la("one\r\ntwo", 0), (0, 5));
+    assert_eq!(la("one\r\ntwo", 3), (0, 5), "at the line's end");
+    assert_eq!(la("one\r\ntwo", 4), (0, 5), "between CR and LF: the line before");
+    assert_eq!(la("one\r\ntwo", 8), (5, 8), "the last line has no break");
+    assert_eq!(la("a\nb\rc", 2), (2, 4));
+    assert_eq!(la("a\n\nb", 2), (2, 3), "an empty line is its break");
+    assert_eq!(la("", 0), (0, 0));
+}
+
 // ---------------------------------------------------------------- Shift+Tab
 
 /// Tab (`indent`, with `spaces` as `tabs_to_spaces`) or Shift+Tab on `s` with
