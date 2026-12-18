@@ -215,6 +215,7 @@ pub const IDM_OUTDENT: u16 = 1000;
 pub const IDM_REDO: u16 = 1002;
 pub const IDM_CLOSE: u16 = 1003;
 pub const IDM_LASTDOC: u16 = 1004;
+pub const IDM_CLOSE_LAST: u16 = 1005;
 /// sessions.dll's menu is the first a plugin adds: its items are `SESSIONS_FIRST + i`.
 pub const SESSIONS_FIRST: u16 = 0x8000;
 /// The menu bar with sessions.dll: File, Edit, Format, View, Sessions, Help.

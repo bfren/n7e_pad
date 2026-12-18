@@ -57,6 +57,7 @@ const IDM_OUTDENT: u16 = 1000; // Shift+Tab
 const IDM_REDO: u16 = 1002; // Edit > Redo
 const IDM_CLOSE: u16 = n7e_plugin_api::CMD_CLOSE as u16; // File > Close, Ctrl+F4
 const IDM_LASTDOC: u16 = n7e_plugin_api::CMD_LAST_DOC as u16; // Ctrl+Tab
+const IDM_CLOSE_LAST: u16 = 1005; // Ctrl+W: Close, or the window on the last document
 use n7e_plugin_api::{CARET_BAR, CARET_BLOCK, CARET_UNDERLINE};
 
 /// n7e pad's own messages to the edit control, which the control itself
@@ -1896,6 +1897,12 @@ fn command(id: u16) {
     match id {
         IDM_NEW => { if !reusable() { add_doc(); } new_document(); }
         IDM_CLOSE => close_doc(true),
+        // Emptied first, so the window then closes without asking again and
+        // sessions.dll doesn't keep the closed document.
+        IDM_CLOSE_LAST => if a.docs.len() > 1 { close_doc(true) } else if check_save() {
+            new_document();
+            unsafe { PostMessageW(app().hwnd, WM_CLOSE, 0, 0); }
+        },
         IDM_LASTDOC => last_doc(),
         IDM_NEWWINDOW => new_window(),
         IDM_OPEN => open_dialog(),
@@ -2022,6 +2029,7 @@ fn build_accel() -> HACCEL {
         ACCEL { fVirt: FVIRTKEY | FSHIFT, key: VK_TAB, cmd: IDM_OUTDENT },
         ACCEL { fVirt: c, key: VK_TAB, cmd: IDM_LASTDOC },
         ACCEL { fVirt: c, key: VK_F4, cmd: IDM_CLOSE },
+        ACCEL { fVirt: c, key: b'W' as u16, cmd: IDM_CLOSE_LAST },
     ];
     unsafe { CreateAcceleratorTableW(t.as_ptr(), t.len() as i32) }
 }

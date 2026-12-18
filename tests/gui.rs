@@ -2122,6 +2122,61 @@ fn close_shows_the_last_document() {
     pad.close_discarding();
 }
 
+/// Ctrl+W closes a document as File > Close does, and on the last one closes
+/// the window, asking first about unsaved changes; Cancel keeps it.
+#[test]
+fn ctrl_w_closes_the_document_then_the_window() {
+    let d = TempDir::new("ctrlw");
+    let (a, b) = (d.file("a.txt", b"a"), d.file("b.txt", b"b"));
+    let mut pad = Pad::open(&a);
+    pad.wait_visible();
+    pad.open_file(&b);
+    pad.command(IDM_CLOSE_LAST);
+    assert!(!pad.has_message_box());
+    assert_eq!(pad.text(), "a", "b closed, a shown");
+    pad.type_text("x");
+    pad.command_async(IDM_CLOSE_LAST);
+    let (h, msg) = pad.message_box();
+    assert!(msg.contains("a.txt"), "{msg}");
+    pad.press(h, IDCANCEL);
+    wait_for("prompt to close", || (!pad.has_message_box()).then_some(()));
+    assert!(pad.alive() && pad.responsive());
+    assert_eq!(pad.text(), "xa", "Cancel keeps the window and the text");
+    pad.command_async(IDM_CLOSE_LAST);
+    let (h, _) = pad.message_box();
+    pad.press(h, IDNO);
+    assert_eq!(pad.wait_exit(), 0, "the last document: the window closes");
+    assert_eq!(std::fs::read(&a).unwrap(), b"a", "not saved");
+
+    let mut pad = Pad::empty();
+    pad.wait_visible();
+    pad.command_async(IDM_CLOSE_LAST);
+    assert_eq!(pad.wait_exit(), 0, "nothing to ask about");
+}
+
+/// With sessions.dll, which closes the window without asking, Ctrl+W on the
+/// last document still asks, and the session doesn't keep what it closed.
+#[test]
+fn ctrl_w_with_sessions_asks_and_leaves_an_empty_session() {
+    let d = TempDir::new("ctrlw_sess");
+    let a = d.file("a.txt", b"a");
+    let inst = sessions_install("ctrlw_sess", &[]);
+    let mut pad = inst.launch(&format!("\"{}\"", a.display()), None);
+    pad.wait_visible();
+    pad.type_text("x");
+    pad.command_async(IDM_CLOSE_LAST);
+    let (h, msg) = pad.message_box();
+    assert!(msg.contains("a.txt"), "{msg}");
+    pad.press(h, IDNO);
+    assert_eq!(pad.wait_exit(), 0);
+    assert_eq!(std::fs::read(&a).unwrap(), b"a", "not saved");
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    assert_eq!(pad.text(), "");
+    assert_eq!(pad.menu_items(SESSIONS_MENU), [("&1 Untitled".to_string(), true)]);
+    pad.close_discarding();
+}
+
 /// Without sessions.dll (which keeps them in its session instead), closing the
 /// window asks about each document with unsaved changes, showing it first;
 /// Cancel keeps the window.
