@@ -2113,7 +2113,9 @@ fn close_shows_the_last_document() {
     let (h, msg) = pad.message_box();
     assert!(msg.contains("a.txt"), "{msg}");
     pad.press(h, IDNO);
-    wait_for("a closed", || (pad.text() == "b").then_some(()));
+    // On the title: polling `text()` could ask a.txt's control as it is destroyed (#82).
+    wait_for("a closed", || (pad.title() == "b.txt - n7e_pad").then_some(()));
+    assert_eq!(pad.text(), "b");
     pad.command(IDM_CLOSE);
     assert_eq!(pad.text(), "");
     assert_eq!(pad.title(), "Untitled - n7e_pad");
