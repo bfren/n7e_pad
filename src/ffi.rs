@@ -68,6 +68,8 @@ pub const fn utf16_arr<const N: usize>(s: &str) -> [u16; N] {
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct POINT { pub x: i32, pub y: i32 }
+#[repr(C)] pub struct GUITHREADINFO { pub cbSize: u32, pub flags: u32, pub hwnds: [HWND; 6], pub rcCaret: RECT }
+#[repr(C)] pub struct COPYDATASTRUCT { pub dwData: usize, pub cbData: u32, pub lpData: *const core::ffi::c_void }
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct RECT { pub left: i32, pub top: i32, pub right: i32, pub bottom: i32 }
 #[repr(C)] #[derive(Default)]
 pub struct SCROLLINFO { pub cbSize: u32, pub fMask: u32, pub nMin: i32, pub nMax: i32, pub nPage: u32, pub nPos: i32, pub nTrackPos: i32 }
@@ -186,6 +188,9 @@ extern "system" {
     pub fn CreateEventW(sa: *mut c_void, manual_reset: BOOL, initial: BOOL, name: *const u16) -> HANDLE;
     pub fn SetEvent(h: HANDLE) -> BOOL;
     pub fn WaitForMultipleObjects(n: u32, hs: *const HANDLE, all: BOOL, ms: u32) -> u32;
+    pub fn WaitForSingleObject(h: HANDLE, ms: u32) -> u32;
+    pub fn CreateSemaphoreW(sa: *mut c_void, initial: i32, max: i32, name: *const u16) -> HANDLE;
+    pub fn OpenSemaphoreW(access: u32, inherit: BOOL, name: *const u16) -> HANDLE;
     pub fn GetCurrentProcessId() -> u32;
     pub fn GetCurrentThreadId() -> u32;
     pub fn FindFirstFileW(pattern: *const u16, data: *mut WIN32_FIND_DATAW) -> HANDLE;
@@ -263,6 +268,14 @@ extern "system" {
     pub fn SetForegroundWindow(h: HWND) -> BOOL;
     pub fn IsIconic(h: HWND) -> BOOL;
     pub fn IsWindowEnabled(h: HWND) -> BOOL;
+    pub fn IsWindowVisible(h: HWND) -> BOOL;
+    pub fn GetGUIThreadInfo(tid: u32, info: *mut GUITHREADINFO) -> BOOL;
+    pub fn SetTimer(h: HWND, id: usize, ms: u32, f: *const c_void) -> usize;
+    pub fn KillTimer(h: HWND, id: usize) -> BOOL;
+    pub fn FindWindowExW(parent: HWND, after: HWND, class: *const u16, title: *const u16) -> HWND;
+    pub fn SendMessageTimeoutW(h: HWND, m: u32, w: WPARAM, l: LPARAM, flags: u32, ms: u32, result: *mut usize) -> LRESULT;
+    pub fn GetWindowThreadProcessId(h: HWND, pid: *mut u32) -> u32;
+    pub fn AllowSetForegroundWindow(pid: u32) -> BOOL;
     pub fn GetFocus() -> HWND;
     pub fn CreateCaret(h: HWND, bmp: HANDLE, w: i32, hh: i32) -> BOOL;
     pub fn ShowCaret(h: HWND) -> BOOL;
@@ -526,6 +539,13 @@ pub const SW_SHOWNORMAL: i32 = 1;
 pub const SW_SHOWMAXIMIZED: i32 = 3;
 pub const SW_HIDE: i32 = 0;
 pub const SW_SHOW: i32 = 5;
+pub const SW_RESTORE: i32 = 9;
+pub const WM_COPYDATA: u32 = 0x004A;
+pub const SMTO_BLOCK: u32 = 1;
+pub const SMTO_ABORTIFHUNG: u32 = 2;
+pub const WM_TIMER: u32 = 0x0113;
+pub const GUI_INMENUMODE: u32 = 4;
+pub const SYNCHRONIZE: u32 = 0x0010_0000;
 pub const SWP_NOSIZE: u32 = 1;
 pub const SWP_NOMOVE: u32 = 2;
 pub const SWP_NOZORDER: u32 = 4;

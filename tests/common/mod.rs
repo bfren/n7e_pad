@@ -23,6 +23,7 @@ extern "system" {
     fn GetClassNameW(h: HWND, buf: *mut u16, n: i32) -> i32;
     fn IsWindowVisible(h: HWND) -> i32;
     fn IsWindow(h: HWND) -> i32;
+    fn IsIconic(h: HWND) -> i32;
     fn FindWindowExW(parent: HWND, after: HWND, class: *const u16, title: *const u16) -> HWND;
     fn GetDlgItem(h: HWND, id: i32) -> HWND;
     fn PostMessageW(h: HWND, m: u32, w: usize, l: isize) -> i32;
@@ -135,6 +136,9 @@ extern "system" {
     fn CloseHandle(h: isize) -> i32;
     fn GetShortPathNameW(path: *const u16, out: *mut u16, n: u32) -> u32;
     fn GetLongPathNameW(path: *const u16, out: *mut u16, n: u32) -> u32;
+    fn OpenThread(access: u32, inherit: i32, tid: u32) -> isize;
+    fn SuspendThread(h: isize) -> u32;
+    fn ResumeThread(h: isize) -> u32;
 }
 
 /// An existing `p` spelt with 8.3 short names, or with long ones (as n7e pad
@@ -178,6 +182,7 @@ pub const EM_LINESCROLL: u32 = 0x00B6;
 pub const EM_GETFIRSTVISIBLELINE: u32 = 0x00CE;
 pub const DM_GETDEFID: u32 = 0x0400;
 pub const SW_MINIMIZE: i32 = 6;
+pub const SW_HIDE: i32 = 0;
 pub const SW_SHOWNOACTIVATE: i32 = 4;
 
 pub const IDOK: i32 = 1;
@@ -331,6 +336,21 @@ impl Drop for Mapped {
     fn drop(&mut self) { unsafe { UnmapViewOfFile(self.view); CloseHandle(self.map); } }
 }
 
+/// A window's thread suspended while it lives: the window looks busy (not yet
+/// hung, which takes 5 s) to anything sending it a message.
+pub struct Frozen(isize);
+impl Frozen {
+    pub fn new(h: HWND) -> Frozen {
+        let tid = unsafe { GetWindowThreadProcessId(h, std::ptr::null_mut()) };
+        let t = unsafe { OpenThread(0x0002 /* THREAD_SUSPEND_RESUME */, 0, tid) };
+        assert!(t != 0 && unsafe { SuspendThread(t) } != u32::MAX, "suspend the window's thread");
+        Frozen(t)
+    }
+}
+impl Drop for Frozen {
+    fn drop(&mut self) { unsafe { ResumeThread(self.0); CloseHandle(self.0); } }
+}
+
 /// Denies everyone the right to list `dir` (only the folder itself, not
 /// what's in it) while it lives, with `icacls`. Change notifications for the
 /// folder are then refused, but its files can still be read and written.
@@ -381,20 +401,27 @@ impl Pad {
     pub fn launch_exe(exe: &Path, args: &str, key: Option<&str>, cwd: Option<&Path>, env: &[(&str, &str)]) -> Pad {
         let owns_key = key.is_none();
         let key = key.map(str::to_owned).unwrap_or_else(new_key);
-        let mut cmd = Command::new(exe);
-        // Settings of its own, whatever HOME is (see below and `Install`).
-        cmd.env("N7E_PAD_CONFIG", config_path(&key));
-        // Vim keys read %HOME%\_vimrc: the exe's folder has none unless a test writes one.
-        cmd.env("HOME", exe.parent().unwrap());
-        for (k, v) in env { cmd.env(k, v); }
-        if let Some(d) = cwd { cmd.current_dir(d); }
-        if !args.is_empty() { cmd.raw_arg(args); }
-        let child = cmd.spawn().expect("launch n7e_pad");
+        let child = Pad::spawn(exe, args, &key, cwd, env);
         let pid = child.id();
         let hwnd = wait_for("main window", || {
             process_windows(pid).into_iter().find(|(_, c, _)| c == "n7e_pad").map(|(h, _, _)| h)
         });
         Pad { child, pid, hwnd, key, owns_key }
+    }
+
+    /// Start the exe with the settings `key`, without waiting for a window
+    /// (one that hands its file to an open window shows none).
+    pub fn spawn(exe: &Path, args: &str, key: &str, cwd: Option<&Path>, env: &[(&str, &str)]) -> Child {
+        let mut cmd = Command::new(exe);
+        // Settings of its own, whatever HOME is (see below and `Install`). Also
+        // what keeps tests apart: a file is only handed to a window with the same config.
+        cmd.env("N7E_PAD_CONFIG", config_path(key));
+        // Vim keys read %HOME%\_vimrc: the exe's folder has none unless a test writes one.
+        cmd.env("HOME", exe.parent().unwrap());
+        for (k, v) in env { cmd.env(k, v); }
+        if let Some(d) = cwd { cmd.current_dir(d); }
+        if !args.is_empty() { cmd.raw_arg(args); }
+        cmd.spawn().expect("launch n7e_pad")
     }
 
     /// Wait until the main window is showing (after any startup prompt).
@@ -487,6 +514,7 @@ impl Pad {
     }
 
     pub fn show(&self, cmd: i32) { unsafe { ShowWindow(self.hwnd, cmd) }; }
+    pub fn minimized(&self) -> bool { unsafe { IsIconic(self.hwnd) != 0 } }
 
     /// Whether the title bar is drawn active (`WS_ACTIVECAPTION`), which the
     /// window's real deactivation turns off.

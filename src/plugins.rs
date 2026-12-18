@@ -61,14 +61,33 @@ static HOST: HostApi = HostApi {
 const PLUGIN_IDS: u32 = 0x8000;
 const MAX_MENUS: usize = 64;
 
+/// `<exe dir>\plugins\`.
+fn dir() -> Option<Vec<u16>> {
+    let mut buf = [0u16; 32768];
+    let n = unsafe { GetModuleFileNameW(0, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    let slash = buf[..n].iter().rposition(|&c| c == b'\\' as u16)?;
+    let mut dir = buf[..=slash].to_vec();
+    dir.extend("plugins\\".encode_utf16());
+    Some(dir)
+}
+
+/// Is `file` in the plugins folder? Doesn't load it.
+pub fn present(file: &str) -> bool {
+    let Some(mut p) = dir() else { return false };
+    p.extend(file.encode_utf16().chain(Some(0)));
+    let attr = unsafe { GetFileAttributesW(p.as_ptr()) };
+    attr != INVALID_FILE_ATTRIBUTES && attr & FILE_ATTRIBUTE_DIRECTORY == 0
+}
+
+/// Did `file`, a name in the plugins folder (ASCII case ignored), load?
+pub fn loaded(file: &str) -> bool {
+    app().plugin_files.iter().any(|f| f.name.is_some() && f.file.eq_ignore_ascii_case(file))
+}
+
 /// Load `<exe dir>\plugins\*.dll`. With no plugins folder this costs one
 /// failed directory lookup.
 pub fn load() {
-    let mut buf = [0u16; 32768];
-    let n = unsafe { GetModuleFileNameW(0, buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    let Some(slash) = buf[..n].iter().rposition(|&c| c == b'\\' as u16) else { return };
-    let mut dir = buf[..=slash].to_vec();
-    dir.extend("plugins\\".encode_utf16());
+    let Some(dir) = dir() else { return };
     let mut pattern = dir.clone();
     pattern.extend("*.dll".encode_utf16());
     pattern.push(0);

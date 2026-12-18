@@ -414,7 +414,7 @@ fn fuzz_config_file() {
                 .filter(|c| !c.is_whitespace() && !c.is_control()).collect();
             s.face = Settings::parse(&format!("font={t}")).face;
         }
-        s.wrap = r.chance(2); s.status_bar = r.chance(2); s.maximized = r.chance(2); s.tabs_to_spaces = r.chance(2);
+        s.wrap = r.chance(2); s.status_bar = r.chance(2); s.maximized = r.chance(2); s.tabs_to_spaces = r.chance(2); s.open_in_existing_window = r.chance(2);
         s.find_used = r.chance(2); s.match_case = r.chance(2); s.find_mode = r.chance(2);
 
         let list = s.changes(&loaded);

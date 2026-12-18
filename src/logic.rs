@@ -354,6 +354,34 @@ pub fn split_cmdline(raw: &[u16]) -> Option<Vec<u16>> {
     if end == 0 { None } else { Some(path[..end].to_vec()) }
 }
 
+/// What a second n7e pad sends the window it hands its file to (issue 45):
+/// its config file's path, a NUL, then the file's path.
+pub fn forward_message(config: &[u16], path: &[u16]) -> Vec<u16> {
+    let mut m = Vec::with_capacity(config.len() + 1 + path.len());
+    m.extend_from_slice(config);
+    m.push(0);
+    m.extend_from_slice(path);
+    m
+}
+
+/// `forward_message` read back from the bytes another process sent: the
+/// file's path, if the sender uses the config file `config` (case ignored)
+/// and the path is a whole, absolute one. Anything else is refused: the data
+/// comes from outside, so nothing about it is assumed (length, alignment, a
+/// final NUL).
+pub fn forwarded_path(data: &[u8], config: &[u16]) -> Option<Vec<u16>> {
+    // Two paths of at most 32767 units each, and the NUL between them.
+    if data.len() % 2 != 0 || data.len() > 2 * 2 * 32768 { return None; }
+    let units: Vec<u16> = data.chunks_exact(2).map(|b| u16::from_ne_bytes([b[0], b[1]])).collect();
+    let nul = units.iter().position(|&c| c == 0)?;
+    let (sender, path) = (&units[..nul], &units[nul + 1..]);
+    let f = fold_table();
+    let same = sender.len() == config.len() && sender.iter().zip(config).all(|(&x, &y)| f[x as usize] == f[y as usize]);
+    use std::os::windows::ffi::OsStringExt;
+    let absolute = std::path::Path::new(&std::ffi::OsString::from_wide(path)).is_absolute();
+    (same && absolute && !path.contains(&0)).then(|| path.to_vec())
+}
+
 // ---------------------------------------------------------------- loading
 
 /// The edit control stops at the first NUL, which would silently truncate the
