@@ -2968,6 +2968,36 @@ fn alt_arrows_move_lines() {
     pad.close_discarding();
 }
 
+/// With Vim keys, Ctrl+Z after Alt+Down gives back the selection from before
+/// the move, lines selected in Visual-line mode or in Normal mode alike, as
+/// it does after a Redo (PR 83: from Visual mode it collapsed it, like `u`).
+#[test]
+fn vim_ctrl_z_after_moving_lines_gives_back_the_selection() {
+    let inst = Install::new("movelinesvimz", &[move_lines_dll(), ("vim.dll", std::fs::read(plugin_dll("vim")).unwrap())]);
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    for visual in [true, false] {
+        set_text(pad.edit(), "a\r\nb\r\nc\r\nd");
+        if visual { pad.set_sel(3, 3); pad.type_text("Vj"); } else { pad.set_sel(3, 9); }
+        let before = (pad.sel(), pad.caret());
+        assert_eq!(before, ((3, 9), 9), "visual: {visual}");
+        alt_arrow(&pad, true);
+        assert_eq!(pad.text(), "a\r\nd\r\nb\r\nc");
+        let moved = (pad.sel(), pad.caret());
+        for _ in 0..2 {
+            pad.type_text("\u{1A}");
+            assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("a\r\nb\r\nc\r\nd", before), "visual: {visual}");
+            assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1);
+            assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("a\r\nd\r\nb\r\nc", moved), "visual: {visual}");
+        }
+        pad.type_text("\u{1B}");
+    }
+    // `u` still collapses to the start, as Vim does (#65).
+    pad.type_text("u");
+    assert_eq!((pad.text().as_str(), pad.sel()), ("a\r\nb\r\nc\r\nd", (3, 3)));
+    pad.close_discarding();
+}
+
 /// With Vim keys, Alt+arrows move lines in Normal mode, and in Visual mode
 /// Vim carries on from the moved selection: `d` deletes the moved line.
 #[test]
