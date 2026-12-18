@@ -237,13 +237,9 @@ fn apply(e: Effect) {
     match e {
         Effect::Edit(s, e, t) => (h.replace)(c, s, e, Utf16::new(&t)),
         Effect::Select(anchor, caret) => set_selection(anchor, caret),
-        Effect::Undo | Effect::Redo => {
-            if matches!(e, Effect::Undo) { (h.undo)(c) } else { (h.redo)(c) }
-            // The caret goes where the change was: collapse what the host selects.
-            let (s, _) = selection();
-            let p = engine::clamp(text(), s);
-            set_selection(p, p);
-        }
+        // As Ctrl+Z and Ctrl+Y: the host gives back the selection, kept highlighted (PR 83).
+        Effect::Undo => (h.undo)(c),
+        Effect::Redo => (h.redo)(c),
         Effect::Save => { (h.save)(c); }
         Effect::Quit(force) => (h.close)(c, force),
         Effect::SaveQuit => if (h.save)(c) { (h.close)(c, false) },

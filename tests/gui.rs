@@ -920,6 +920,33 @@ fn shift_tab_outdents_the_line_or_the_selected_lines() {
     pad.close_discarding();
 }
 
+/// Undo of Tab or Shift+Tab on lines gives back the user's selection, not the
+/// whole lines it changed, backward too; redo the selection Tab left (#66).
+#[test]
+fn undo_and_redo_of_tab_on_lines_give_back_the_selections() {
+    let d = TempDir::new("tabundo");
+    let pad = Pad::open(&d.file("t.txt", b"one\r\n  two"));
+    pad.wait_visible();
+    pad.set_sel(1, 8);
+    pad.type_text("\t");
+    assert_eq!(pad.text(), "    one\r\n      two");
+    let tabbed = (pad.sel(), pad.caret());
+    pad.command(IDM_UNDO);
+    assert_eq!((pad.text().as_str(), pad.sel(), pad.caret()), ("one\r\n  two", (1, 8), 8));
+    assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1);
+    assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("    one\r\n      two", tabbed));
+    pad.command(IDM_UNDO);
+    pad.set_sel(8, 1);
+    pad.command(IDM_OUTDENT);
+    assert_eq!(pad.text(), "one\r\ntwo");
+    let outdented = (pad.sel(), pad.caret());
+    pad.command(IDM_UNDO);
+    assert_eq!((pad.text().as_str(), pad.sel(), pad.caret()), ("one\r\n  two", (1, 8), 1));
+    assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1);
+    assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("one\r\ntwo", outdented));
+    pad.close_discarding();
+}
+
 /// With `tabs_to_spaces=false` in the config file, Tab types a tab, as in the original.
 #[test]
 fn tab_indents_the_selected_lines() {
@@ -2833,6 +2860,55 @@ fn alt_arrow(pad: &Pad, down: bool) {
     send(pad.edit(), 0x0104, if down { 0x28 } else { 0x26 }, (1 << 24) | (1 << 29) | 1);
 }
 
+/// The window's thread is in a menu loop (`GUI_INMENUMODE`).
+fn in_menu_mode(pad: &Pad) -> bool {
+    #[repr(C)]
+    struct Gti { size: u32, flags: u32, h: [isize; 6], rc: [i32; 4] }
+    extern "system" {
+        fn GetWindowThreadProcessId(h: isize, pid: *mut u32) -> u32;
+        fn GetGUIThreadInfo(t: u32, g: *mut Gti) -> i32;
+    }
+    let mut g = Gti { size: core::mem::size_of::<Gti>() as u32, flags: 0, h: [0; 6], rc: [0; 4] };
+    unsafe { GetGUIThreadInfo(GetWindowThreadProcessId(pad.hwnd as isize, core::ptr::null_mut()), &mut g) != 0 && g.flags & 4 != 0 }
+}
+
+/// Alt+Down as the keyboard sends it, Alt's own key messages around the
+/// arrow's, posted so a menu loop it may start can't block the test. Letting
+/// go of Alt mustn't put the window in menu mode (#66, PR 83: the next
+/// Ctrl+Z then went to the menu bar).
+#[test]
+fn letting_go_of_alt_after_moving_lines_leaves_the_menu_bar_alone() {
+    let inst = Install::new("movelinesalt", &[move_lines_dll()]);
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    set_text(pad.edit(), "a\r\nb\r\nc\r\nd");
+    pad.set_sel(3, 8);
+    let alt = (1 << 29) | (0x38 << 16) | 1;
+    post(pad.edit(), 0x0104, 0x12, alt);
+    post(pad.edit(), 0x0104, 0x28, (1 << 24) | (1 << 29) | (0x50 << 16) | 1);
+    post(pad.edit(), 0x0105, 0x12, alt | (3 << 30));
+    let t = std::time::Instant::now();
+    while pad.text() != "a\r\nd\r\nb\r\nc" && t.elapsed().as_secs() < 5 { std::thread::sleep(std::time::Duration::from_millis(20)); }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let menu = in_menu_mode(&pad);
+    if menu { post(pad.hwnd, 0x001F /* WM_CANCELMODE */, 0, 0); }
+    assert_eq!(pad.text(), "a\r\nd\r\nb\r\nc");
+    assert!(!menu, "Alt's release opened the menu bar");
+    // The first Ctrl+Z then undoes the move and selects lines 2-3 again.
+    post(pad.edit(), 0x0102 /* WM_CHAR */, 0x1A, 0x2C0001);
+    let t = std::time::Instant::now();
+    while pad.text() != "a\r\nb\r\nc\r\nd" && t.elapsed().as_secs() < 5 { std::thread::sleep(std::time::Duration::from_millis(20)); }
+    assert_eq!((pad.text().as_str(), pad.sel()), ("a\r\nb\r\nc\r\nd", (3, 8)));
+    // A tap of Alt alone still opens the menu bar.
+    post(pad.edit(), 0x0104, 0x12, alt);
+    post(pad.edit(), 0x0105, 0x12, alt | (3 << 30));
+    let t = std::time::Instant::now();
+    while !in_menu_mode(&pad) && t.elapsed().as_secs() < 5 { std::thread::sleep(std::time::Duration::from_millis(20)); }
+    assert!(in_menu_mode(&pad), "a tap of Alt opens the menu bar");
+    post(pad.hwnd, 0x001F /* WM_CANCELMODE */, 0, 0);
+    pad.close_discarding();
+}
+
 fn move_lines_dll() -> (&'static str, Vec<u8>) { ("move_lines.dll", std::fs::read(plugin_dll("move_lines")).unwrap()) }
 
 /// Alt+Up and Alt+Down move the caret's line, or the selected lines, keeping
@@ -2875,6 +2951,11 @@ fn alt_arrows_move_lines() {
     pad.command(16);
     assert_eq!(pad.text(), "one\r\ntwo\r\nthree");
     assert_eq!((pad.sel(), pad.caret()), ((2, 8), 2));
+    // Redo moves them again, selected as the move left them (#66: it used to
+    // leave the caret at the end of the replaced lines).
+    assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1);
+    assert_eq!(pad.text(), "three\r\none\r\ntwo");
+    assert_eq!((pad.sel(), pad.caret()), ((9, 15), 9));
     pad.close_discarding();
 
     // Without the plugin the keys do nothing.
@@ -2884,6 +2965,51 @@ fn alt_arrows_move_lines() {
     pad.set_sel(6, 6);
     alt_arrow(&pad, false);
     assert_eq!(pad.text(), "one\r\ntwo");
+    pad.close_discarding();
+}
+
+/// With Vim keys, undo after Alt+Down gives back the selection from before
+/// the move, highlighted, and redo the moved lines selected, however the lines
+/// were selected (`v` `j`, `V` `j`, a mouse drag, which Vim takes into Visual
+/// mode, or a selection made in Normal mode), and `u` / `Ctrl+R` exactly as
+/// Ctrl+Z / Ctrl+Y (PR 83: from Visual mode Ctrl+Z collapsed it, and `u` always
+/// did; the user's decision is that both keep the highlight).
+#[test]
+fn vim_undo_after_moving_lines_gives_back_the_selection() {
+    let inst = Install::new("movelinesvimz", &[move_lines_dll(), ("vim.dll", std::fs::read(plugin_dll("vim")).unwrap())]);
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    for how in ["vj", "Vj", "mouse", "normal"] {
+        // Ctrl+Z with Ctrl+Y (Edit > Redo, EM_REDO), then `u` with `Ctrl+R`.
+        for vim_keys in [false, true] {
+            let case = format!("{how}, vim keys: {vim_keys}");
+            set_text(pad.edit(), "a\r\nb\r\nc\r\nd");
+            pad.type_text("\u{1B}");
+            pad.set_sel(3, 3);
+            match how {
+                "normal" => pad.set_sel(3, 9),
+                "mouse" => {
+                    post(pad.edit(), 0x0201, 1, point(&pad, 3));
+                    post(pad.edit(), 0x0200, 1, point(&pad, 7));
+                    post(pad.edit(), 0x0202, 0, point(&pad, 7));
+                    sel_settles(&pad, (3, 7));
+                }
+                keys => pad.type_text(keys),
+            }
+            let before = (pad.sel(), pad.caret());
+            assert!(before.0.0 == 3 && before.0.1 >= 7 && before.1 == before.0.1, "{case}: {before:?}");
+            alt_arrow(&pad, true);
+            assert_eq!(pad.text(), "a\r\nd\r\nb\r\nc", "{case}");
+            let moved = (pad.sel(), pad.caret());
+            for _ in 0..2 {
+                // In Visual mode `u` lowercases, as in Vim: Esc to Normal mode first.
+                pad.type_text(if vim_keys { "\u{1B}u" } else { "\u{1A}" });
+                assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("a\r\nb\r\nc\r\nd", before), "{case}: undo");
+                if vim_keys { pad.type_text("\u{12}"); } else { assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1); }
+                assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("a\r\nd\r\nb\r\nc", moved), "{case}: redo");
+            }
+        }
+    }
     pad.close_discarding();
 }
 

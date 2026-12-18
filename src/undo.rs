@@ -53,7 +53,8 @@ impl Edit {
 
 /// One undo step: its edits in the order they were made, and the selection
 /// before the first and after the last, as given to `EM_SETSEL`: (anchor,
-/// caret) for a plugin's edit (`h_replace`), (start, end) for the rest.
+/// caret) for a plugin's edit (`h_replace`, then its `set_selection`) and Tab
+/// on lines, (start, end) for the rest.
 #[derive(Debug)]
 pub struct Step {
     pub edits: Vec<Edit>,
@@ -158,6 +159,13 @@ impl History {
         self.seal();
         self.group = false;
         self.group_started = false;
+    }
+
+    /// The last change selected `sel` once made (Tab on lines, a plugin's
+    /// `set_selection`): redo gives that back. Only while it can't be redone.
+    pub fn set_sel_after(&mut self, sel: (usize, usize)) {
+        if self.done < self.steps.len() { return; }
+        if let Some(s) = self.steps.back_mut() { s.sel_after = sel; }
     }
 
     /// Add a change. `sel_before` and `sel_after`: the selection around it.

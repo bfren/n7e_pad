@@ -712,11 +712,12 @@ impl Vim {
                 // Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+Z keep their Windows meaning. Normal
                 // mode leaves them to the edit control. Visual mode runs `"+y`, `"+d`
                 // and `"+p` on the selection, as Vim's own Windows mappings (mswin.vim)
-                // do, and undoes on Ctrl+Z; each returns to Normal mode.
+                // do, and leaves Ctrl+Z to the host's undo, which gives back the
+                // selection from before the change (PR 83); each returns to Normal mode.
                 if self.keys.is_empty() && matches!(k, 0x03 | 0x16 | 0x18 | 0x1A) {
                     match (self.mode, k) {
                         (Mode::Normal, _) => out.pass = true,
-                        (_, 0x1A) => { self.leave_visual(c, &mut out); out.effects.push(Effect::Undo); }
+                        (_, 0x1A) => { self.leave_visual(c, &mut out); out.pass = true; }
                         _ => {
                             let cmd = match k { 0x03 => b'y', 0x18 => b'd', _ => b'p' };
                             self.visual(&[b'"' as u16, b'+' as u16, cmd as u16], c, &mut out);
@@ -2149,7 +2150,7 @@ mod tests {
         let mut b = Buf::new("abc");
         b.keys("vl");
         let out = b.v.feed(0x1A, &Ctx { t: &b.t, caret: b.caret, nl: &[LF], page: 20, clip: &Vec::new });
-        assert_eq!((out.effects, b.v.mode), (vec![Effect::Select(1, 1), Effect::Undo], Mode::Normal), "Ctrl+Z");
+        assert_eq!((out.effects, out.pass, b.v.mode), (vec![Effect::Select(1, 1)], true, Mode::Normal), "Ctrl+Z: the host's undo");
     }
 
     #[test] fn search_and_goto() {
