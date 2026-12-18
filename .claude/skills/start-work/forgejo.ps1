@@ -12,6 +12,8 @@ Forgejo API helper for the start-work skill. Keep this file ASCII (CLAUDE.md sec
   forgejo.ps1 search  -Query "word wrap"            up to 20 issues, open and closed, matching the words, as JSON
   forgejo.ps1 create  -Title "..." -BodyFile b.md [-Labels bug,enhancement]
                                                     open an issue, prints its URL (create-issue skill)
+  forgejo.ps1 release -Tag v2.0.0 -Title "..." -BodyFile notes.md
+                                                    publish a release for an existing tag, prints its URL (release skill)
 
 The token comes from $env:FORGEJO_TOKEN (the user's environment) and is never printed.
 The server comes from $env:FORGEJO_URL, else from the origin remote's host (see below).
@@ -20,7 +22,7 @@ otherwise mangle non-ASCII text in a string body.
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('issue', 'pull', 'comment', 'prs', 'pr', 'labels', 'search', 'create')]
+    [ValidateSet('issue', 'pull', 'comment', 'prs', 'pr', 'labels', 'search', 'create', 'release')]
     [string]$Action,
     [string]$Query,
     [string[]]$Labels,
@@ -29,7 +31,8 @@ param(
     [string]$Head,
     [string]$Base = 'main',
     [string]$Title,
-    [string[]]$Attach
+    [string[]]$Attach,
+    [string]$Tag
 )
 
 $ErrorActionPreference = 'Stop'
@@ -199,6 +202,13 @@ switch ($Action) {
             })
         }
         $r = Invoke-Forgejo POST '/issues' $req
+        Write-Utf8 $r.html_url
+    }
+    'release' {
+        if (-not $Tag -or -not $Title) { Write-Error '-Tag and -Title are required'; exit 2 }
+        # Published, not a draft, so the release workflow builds and attaches the assets.
+        # A tag that already has a release is refused by the server (HTTP 409).
+        $r = Invoke-Forgejo POST '/releases' @{ tag_name = $Tag; name = $Title; body = (Read-Body); draft = $false; prerelease = $false }
         Write-Utf8 $r.html_url
     }
 }
