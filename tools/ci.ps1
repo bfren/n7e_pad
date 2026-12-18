@@ -12,6 +12,8 @@
 #   line numbers plugins/lines/src/lib.rs    pure helpers (digits, line starts)
 #   end-to-end   tests/gui.rs drives the real exe with window messages; it builds
 #                the plugin DLLs itself (tests/common/mod.rs, plugin_build_dir)
+#   menu bar     tests/menu.rs   the Alt menu-bar test, alone so no other window
+#                takes the foreground from it (#91)
 #   monkey       tests/monkey.rs random keystrokes and commands against the exe
 # Everything runs twice: debug (overflow checks on) and release (what ships).
 # fuzz.yml runs much longer randomised campaigns nightly (GitHub only).
@@ -47,7 +49,7 @@ Step 'Plugin tests and Vim fuzz (debug, overflow checks)' {
 }
 
 Step 'End-to-end tests (debug build of the exe)' {
-    cargo test --locked --test gui --test monkey --test watch
+    cargo test --locked --test gui --test menu --test monkey --test watch
 }
 
 # The seed is random here so every run explores new inputs; it is printed with
