@@ -1,0 +1,91 @@
+# When a Forgejo release is published, build n7e_pad.exe and the plugins from the
+# release's tag and attach them (the exe alone, a zip with plugins\vim.dll,
+# plugins\lines.dll, plugins\move_lines.dll and plugins\sessions.dll, and SHA-256
+# checksums) to the release page.
+#
+# Forgejo's copy of .github/workflows/release.yml. The differences: build and tests
+# go through tools/ci.ps1, as Forgejo's CI does, and the assets are uploaded with
+# Forgejo's API, as the runner has no gh. Re-running the workflow, or running it by
+# hand for an existing tag, replaces assets of the same name.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and upload to
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  # build.rs bakes this into Help > About (leading "v" stripped), so the app
+  # always reports the release's own version.
+  RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  build:
+    name: Build and upload
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check tag matches Cargo.toml version
+        # Warn only: About shows the tag either way, but local builds show the
+        # Cargo.toml version, so the two should be kept in step.
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' |
+                  Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($env:TAG.TrimStart('v') -ne $ver) {
+            "::warning::Tag $env:TAG does not match Cargo.toml version $ver"
+          }
+
+      - name: Build and test
+        run: ./tools/ci.ps1
+
+      - name: Package
+        run: |
+          $name = "n7e_pad-$env:TAG-x86_64-windows"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/n7e_pad.exe "dist/$name.exe"
+          $stage = New-Item -ItemType Directory -Force "stage/$name"
+          Copy-Item target/release/n7e_pad.exe, README.md $stage
+          # Vim keys, line numbers, moving lines and the Sessions menu ship as plugins: delete plugins\vim.dll, plugins\lines.dll, plugins\move_lines.dll or plugins\sessions.dll to turn them off.
+          New-Item -ItemType Directory -Force "$stage/plugins" | Out-Null
+          Copy-Item target/release/vim.dll, target/release/lines.dll, target/release/move_lines.dll, target/release/sessions.dll "$stage/plugins/"
+          if (Test-Path LICENSE*) { Copy-Item LICENSE* $stage }
+          Compress-Archive -Path $stage -DestinationPath "dist/$name.zip" -Force
+          Push-Location dist
+          Get-ChildItem -File | Where-Object Name -ne SHA256SUMS.txt | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          Pop-Location
+
+      - name: Upload to release
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $auth = @{ Authorization = "token $env:TOKEN" }
+          $rel = Invoke-RestMethod -Headers $auth "$env:API/releases/tags/$env:TAG"
+          foreach ($f in Get-ChildItem dist -File) {
+            # Replace an asset of the same name, as gh's --clobber does on GitHub.
+            foreach ($old in @($rel.assets) | Where-Object name -eq $f.Name) {
+              Invoke-RestMethod -Method Delete -Headers $auth "$env:API/releases/$($rel.id)/assets/$($old.id)"
+            }
+            Invoke-RestMethod -Method Post -Headers $auth -Form @{ attachment = $f } `
+              "$env:API/releases/$($rel.id)/assets?name=$([uri]::EscapeDataString($f.Name))" |
+              ForEach-Object { "Uploaded $($_.name)" }
+          }
