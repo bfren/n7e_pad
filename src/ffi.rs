@@ -285,6 +285,7 @@ extern "system" {
 extern "system" {
     pub fn CreateFontIndirectW(lf: *const LOGFONTW) -> HFONT;
     pub fn DeleteObject(h: HANDLE) -> BOOL;
+    pub fn CreateBitmap(w: i32, h: i32, planes: u32, bpp: u32, bits: *const c_void) -> HANDLE;
     pub fn SelectObject(dc: HDC, h: HANDLE) -> HANDLE;
     pub fn GetDeviceCaps(dc: HDC, i: i32) -> i32;
     pub fn GetTextMetricsW(dc: HDC, tm: *mut TEXTMETRICW) -> BOOL;

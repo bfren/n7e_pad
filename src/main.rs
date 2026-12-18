@@ -57,6 +57,7 @@ const IDM_OUTDENT: u16 = 1000; // Shift+Tab
 const IDM_REDO: u16 = 1002; // Edit > Redo
 const IDM_CLOSE: u16 = n7e_plugin_api::CMD_CLOSE as u16; // File > Close, Ctrl+F4
 const IDM_LASTDOC: u16 = n7e_plugin_api::CMD_LAST_DOC as u16; // Ctrl+Tab
+use n7e_plugin_api::{CARET_BAR, CARET_BLOCK, CARET_UNDERLINE};
 
 /// n7e pad's own messages to the edit control, which the control itself
 /// doesn't know: redo, and whether there is anything to redo. The numbers are
@@ -128,8 +129,10 @@ pub struct App {
     plugin_status: String,
     /// The title bar is showing a plugin's prompt (status bar hidden).
     status_title: bool,
-    /// A plugin asked for a block caret.
-    caret_block: bool,
+    /// The caret shape a plugin asked for (`CARET_*`).
+    caret: u32,
+    /// An underline caret's bitmap, deleted once the next caret replaces it.
+    caret_bmp: HANDLE,
     /// The scroll bars `layout()` last kept in view: (vertical, horizontal).
     bars: (bool, bool),
     /// The text changed since `edit_call` last looked (EN_CHANGE).
@@ -479,7 +482,7 @@ unsafe extern "system" fn edit_subclass(h: HWND, m: u32, w: WPARAM, l: LPARAM) -
             let r = edit_call(h, m, w, l);
             set_tab_stops(h);
             update_status(true);
-            if app().caret_block { apply_caret(); }
+            if app().caret != CARET_BAR { apply_caret(); }
             return r;
         }
         // The control recreates its caret on these, and works tab stops out
@@ -487,10 +490,10 @@ unsafe extern "system" fn edit_subclass(h: HWND, m: u32, w: WPARAM, l: LPARAM) -
         WM_SETFONT | EM_SETZOOM => {
             let r = edit_call(h, m, w, l);
             set_tab_stops(h);
-            if app().caret_block { apply_caret(); }
+            if app().caret != CARET_BAR { apply_caret(); }
             return r;
         }
-        WM_SETFOCUS if a.caret_block => {
+        WM_SETFOCUS if a.caret != CARET_BAR => {
             let r = edit_call(h, m, w, l);
             apply_caret();
             return r;
@@ -684,18 +687,36 @@ fn cell_size() -> (i32, i32, i32) {
     }
 }
 
-/// The caret shape plugins asked for: a block one cell wide, or the usual thin one.
+/// The caret shape plugins asked for: a block one cell wide, an underline
+/// under the next character, or the usual thin one.
 fn apply_caret() {
     let a = app();
     unsafe {
         if a.edit == 0 || GetFocus() != a.edit { return; }
-        let cell = cell_size();
-        let w = if a.caret_block { cell.0 } else {
-            let mut cw: u32 = 1;
-            SystemParametersInfoW(SPI_GETCARETWIDTH, 0, (&mut cw as *mut u32).cast(), 0);
-            cw.max(1) as i32
-        };
-        CreateCaret(a.edit, 0, w, cell.1);
+        let (cw, ch, _) = cell_size();
+        let old_bmp = a.caret_bmp;
+        a.caret_bmp = 0;
+        match a.caret {
+            CARET_BLOCK => { CreateCaret(a.edit, 0, cw, ch); }
+            CARET_UNDERLINE => {
+                // A whole cell with only its bottom rows set, so the underline stays
+                // at the line's foot wherever the control moves the caret.
+                let stride = (cw as usize).div_ceil(16); // rows are WORD-aligned
+                let rows = (ch / 5).max(2) as usize; // Vim's hor20; cell_size gives ch >= 4
+                let mut bits = vec![0u16; stride * ch as usize];
+                for w in &mut bits[stride * (ch as usize - rows)..] { *w = 0xFFFF; }
+                a.caret_bmp = CreateBitmap(cw, ch, 1, 1, bits.as_ptr().cast());
+                // Sizes are ignored with a bitmap; without one (CreateBitmap failed) a thin bar.
+                CreateCaret(a.edit, a.caret_bmp, 1, ch);
+            }
+            _ => {
+                let mut w: u32 = 1;
+                SystemParametersInfoW(SPI_GETCARETWIDTH, 0, (&mut w as *mut u32).cast(), 0);
+                CreateCaret(a.edit, 0, w.max(1) as i32, ch);
+            }
+        }
+        // CreateCaret destroyed the old caret, so its bitmap is free.
+        if old_bmp != 0 { DeleteObject(old_bmp); }
         // Put it where the control's own caret was.
         let caret = send(a.edit, EM_GETCARETINDEX, 0, 0) as usize;
         let p = send(a.edit, EM_POSFROMCHAR, caret, 0);
@@ -2206,7 +2227,7 @@ fn main() {
             title_dirty: false, last_status: (-1, -1, 0), edit_proc: 0, caret_hook: 0,
             edit_depth: 0, plugins: Vec::new(), plugin_files: Vec::new(), in_plugin: false,
             text_lock: 0, text_ptr: null(), text_len: 0, doc_locks: Vec::new(), plugin_status: String::new(), status_title: false,
-            caret_block: false, bars: (true, true), changed: false, wide_line: (0, 0), hbar_stuck: false, disk: None, watcher: None, active: false,
+            caret: CARET_BAR, caret_bmp: 0, bars: (true, true), changed: false, wide_line: (0, 0), hbar_stuck: false, disk: None, watcher: None, active: false,
             minimized: false, recheck: false, loaded_in_plugin: false, forwarded: Vec::new(),
             undo: undo::History::default(), undo_busy: false, sel_before: None,
             docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0,

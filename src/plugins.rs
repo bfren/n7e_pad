@@ -408,7 +408,7 @@ extern "C" fn h_set_status(_: *mut c_void, t: Utf16, flags: u32) {
 }
 
 extern "C" fn h_set_caret(_: *mut c_void, shape: u32) {
-    app().caret_block = shape == CARET_BLOCK;
+    app().caret = shape;
     apply_caret();
 }
 
