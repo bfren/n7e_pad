@@ -144,6 +144,40 @@ pub fn prev_word_start(t: &[u16], caret: usize) -> usize {
     i
 }
 
+/// What a double click at `p` (a position between characters) selects: the
+/// run of word characters (as for Ctrl+Backspace), of blanks, or of other
+/// characters, that the character after `p` belongs to, or the one before it
+/// when that is a word character or the one after is a line break. No
+/// trailing blank, unlike the stock control. Empty between two line breaks.
+pub fn word_at(t: &[u16], p: usize) -> (usize, usize) {
+    let class = |c: u16| match c {
+        CR | LF => 0,
+        SPACE | TAB => 1,
+        c if c > 127 || (c as u8).is_ascii_alphanumeric() || c == b'_' as u16 => 2,
+        _ => 3,
+    };
+    let p = p.min(t.len());
+    let after = t.get(p).map_or(0, |&c| class(c));
+    let before = if p > 0 { class(t[p - 1]) } else { 0 };
+    let k = if after == 2 || before != 2 && after != 0 { after } else { before };
+    if k == 0 { return (p, p); }
+    let (mut s, mut e) = if k == after { (p, p + 1) } else { (p - 1, p) };
+    while s > 0 && class(t[s - 1]) == k { s -= 1; }
+    while e < t.len() && class(t[e]) == k { e += 1; }
+    (s, e)
+}
+
+/// The file line holding `p`, with its line break (CR, LF or CRLF): what a
+/// triple click selects. A position between a CR and its LF counts as before the CR.
+pub fn line_at(t: &[u16], p: usize) -> (usize, usize) {
+    let mut p = p.min(t.len());
+    if p > 0 && p < t.len() && t[p - 1] == CR && t[p] == LF { p -= 1; }
+    let s = t[..p].iter().rposition(|&c| c == CR || c == LF).map_or(0, |i| i + 1);
+    let e = t[p..].iter().position(|&c| c == CR || c == LF).map_or(t.len(), |i| p + i);
+    let e = if t[e..].starts_with(&[CR, LF]) { e + 2 } else if e < t.len() { e + 1 } else { e };
+    (s, e)
+}
+
 /// Columns per tab stop: on screen and for Shift+Tab. The original's are 8.
 pub const TAB_WIDTH: usize = 4;
 
