@@ -713,8 +713,7 @@ impl Vim {
                 // mode leaves them to the edit control. Visual mode runs `"+y`, `"+d`
                 // and `"+p` on the selection, as Vim's own Windows mappings (mswin.vim)
                 // do, and leaves Ctrl+Z to the host's undo, which gives back the
-                // selection from before the change (not collapsed, as `u` does: PR 83);
-                // each returns to Normal mode.
+                // selection from before the change (PR 83); each returns to Normal mode.
                 if self.keys.is_empty() && matches!(k, 0x03 | 0x16 | 0x18 | 0x1A) {
                     match (self.mode, k) {
                         (Mode::Normal, _) => out.pass = true,

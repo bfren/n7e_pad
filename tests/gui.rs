@@ -2968,33 +2968,48 @@ fn alt_arrows_move_lines() {
     pad.close_discarding();
 }
 
-/// With Vim keys, Ctrl+Z after Alt+Down gives back the selection from before
-/// the move, lines selected in Visual-line mode or in Normal mode alike, as
-/// it does after a Redo (PR 83: from Visual mode it collapsed it, like `u`).
+/// With Vim keys, undo after Alt+Down gives back the selection from before
+/// the move, highlighted, and redo the moved lines selected, however the lines
+/// were selected (`v` `j`, `V` `j`, a mouse drag, which Vim takes into Visual
+/// mode, or a selection made in Normal mode), and `u` / `Ctrl+R` exactly as
+/// Ctrl+Z / Ctrl+Y (PR 83: from Visual mode Ctrl+Z collapsed it, and `u` always
+/// did; the user's decision is that both keep the highlight).
 #[test]
-fn vim_ctrl_z_after_moving_lines_gives_back_the_selection() {
+fn vim_undo_after_moving_lines_gives_back_the_selection() {
     let inst = Install::new("movelinesvimz", &[move_lines_dll(), ("vim.dll", std::fs::read(plugin_dll("vim")).unwrap())]);
     let pad = inst.launch("", None);
     pad.wait_visible();
-    for visual in [true, false] {
-        set_text(pad.edit(), "a\r\nb\r\nc\r\nd");
-        if visual { pad.set_sel(3, 3); pad.type_text("Vj"); } else { pad.set_sel(3, 9); }
-        let before = (pad.sel(), pad.caret());
-        assert_eq!(before, ((3, 9), 9), "visual: {visual}");
-        alt_arrow(&pad, true);
-        assert_eq!(pad.text(), "a\r\nd\r\nb\r\nc");
-        let moved = (pad.sel(), pad.caret());
-        for _ in 0..2 {
-            pad.type_text("\u{1A}");
-            assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("a\r\nb\r\nc\r\nd", before), "visual: {visual}");
-            assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1);
-            assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("a\r\nd\r\nb\r\nc", moved), "visual: {visual}");
+    for how in ["vj", "Vj", "mouse", "normal"] {
+        // Ctrl+Z with Ctrl+Y (Edit > Redo, EM_REDO), then `u` with `Ctrl+R`.
+        for vim_keys in [false, true] {
+            let case = format!("{how}, vim keys: {vim_keys}");
+            set_text(pad.edit(), "a\r\nb\r\nc\r\nd");
+            pad.type_text("\u{1B}");
+            pad.set_sel(3, 3);
+            match how {
+                "normal" => pad.set_sel(3, 9),
+                "mouse" => {
+                    post(pad.edit(), 0x0201, 1, point(&pad, 3));
+                    post(pad.edit(), 0x0200, 1, point(&pad, 7));
+                    post(pad.edit(), 0x0202, 0, point(&pad, 7));
+                    sel_settles(&pad, (3, 7));
+                }
+                keys => pad.type_text(keys),
+            }
+            let before = (pad.sel(), pad.caret());
+            assert!(before.0.0 == 3 && before.0.1 >= 7 && before.1 == before.0.1, "{case}: {before:?}");
+            alt_arrow(&pad, true);
+            assert_eq!(pad.text(), "a\r\nd\r\nb\r\nc", "{case}");
+            let moved = (pad.sel(), pad.caret());
+            for _ in 0..2 {
+                // In Visual mode `u` lowercases, as in Vim: Esc to Normal mode first.
+                pad.type_text(if vim_keys { "\u{1B}u" } else { "\u{1A}" });
+                assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("a\r\nb\r\nc\r\nd", before), "{case}: undo");
+                if vim_keys { pad.type_text("\u{12}"); } else { assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1); }
+                assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("a\r\nd\r\nb\r\nc", moved), "{case}: redo");
+            }
         }
-        pad.type_text("\u{1B}");
     }
-    // `u` still collapses to the start, as Vim does (#65).
-    pad.type_text("u");
-    assert_eq!((pad.text().as_str(), pad.sel()), ("a\r\nb\r\nc\r\nd", (3, 3)));
     pad.close_discarding();
 }
 
