@@ -281,6 +281,7 @@ fn refresh(before: Option<Mode>) {
         s.shown = status;
     }
     if before != Some(s.vim.mode) {
-        (s.host.set_caret)(s.host.ctx, if s.vim.mode == Mode::Normal { CARET_BLOCK } else { CARET_BAR });
+        let shape = match s.vim.mode { Mode::Normal => CARET_BLOCK, Mode::Replace => CARET_UNDERLINE, _ => CARET_BAR };
+        (s.host.set_caret)(s.host.ctx, shape);
     }
 }

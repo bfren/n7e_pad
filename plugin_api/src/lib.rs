@@ -86,6 +86,9 @@ pub const SCROLL_BOTTOM: u32 = 3;
 pub const CARET_BAR: u32 = 0;
 /// A block one character cell wide.
 pub const CARET_BLOCK: u32 = 1;
+/// An underline under the next character, one cell wide (Vim's Replace mode).
+/// Added without an `API_VERSION` bump: an older host draws the bar for it.
+pub const CARET_UNDERLINE: u32 = 2;
 
 /// `HostApi::set_status` flag: this text is a prompt the user is typing into.
 /// With the status bar hidden, the host shows it in the title bar instead.
@@ -136,7 +139,8 @@ pub struct HostApi {
     // ---- show
     /// Show text in the first status-bar part (copied). `flags`: `STATUS_PROMPT`.
     pub set_status: extern "C" fn(ctx: *mut c_void, text: Utf16, flags: u32),
-    /// `CARET_BAR` or `CARET_BLOCK`. The host keeps the shape when the edit
+    /// `CARET_BAR`, `CARET_BLOCK` or `CARET_UNDERLINE`; any other value is
+    /// drawn as the bar. The host keeps the shape when the edit
     /// control recreates its caret (focus, font and zoom changes).
     pub set_caret: extern "C" fn(ctx: *mut c_void, shape: u32),
 
