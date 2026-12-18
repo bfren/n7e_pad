@@ -171,6 +171,8 @@ fn message(m: u32, w: usize, l: isize) -> Option<isize> {
             key(k);
             Some(0)
         }
+        // Shift+Tab: in Visual mode only `<` outdents, as only `>` indents (#87).
+        WM_COMMAND if w as u32 == CMD_OUTDENT => matches!(v.mode, Mode::Visual | Mode::VisualLine).then_some(0),
         WM_LBUTTONDOWN => {
             v.mouse_click();
             let r = call_edit(m, w, l);

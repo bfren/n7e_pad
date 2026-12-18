@@ -3048,6 +3048,36 @@ fn double_click_selects_a_word_and_triple_click_a_line() {
     pad.close_discarding();
 }
 
+/// With Vim keys, Shift+Tab does nothing in Visual mode, as Tab doesn't; in
+/// Insert mode it still outdents (#87). The key's command, as in
+/// `shift_tab_outdents_the_line_or_the_selected_lines`.
+#[test]
+fn vim_shift_tab_does_nothing_in_visual_mode() {
+    let inst = Install::with_vim("vimshifttab");
+    let pad = inst.launch("", None);
+    pad.wait_visible();
+    set_text(pad.edit(), "\tone\r\n\ttwo\r\n\tthree");
+    let text = pad.text();
+    for keys in ["ggvj", "\u{1B}ggVj"] {
+        pad.type_text(keys);
+        let sel = pad.sel();
+        assert_ne!(sel.0, sel.1, "{keys}: a selection");
+        pad.command(IDM_OUTDENT);
+        assert_eq!((pad.text(), pad.sel()), (text.clone(), sel), "{keys}: nothing changes");
+    }
+    // A selection made with the mouse is Visual mode too.
+    pad.type_text("\u{1B}");
+    double_click(&pad, 2);
+    assert_eq!(sel_settles(&pad, (1, 4)), (1, 4));
+    pad.command(IDM_OUTDENT);
+    assert_eq!((pad.text(), pad.sel()), (text.clone(), (1, 4)));
+    // Insert mode: the caret's line is outdented, as without Vim keys.
+    pad.type_text("\u{1B}ggi");
+    pad.command(IDM_OUTDENT);
+    assert_eq!(pad.text(), "one\r\n\ttwo\r\n\tthree");
+    pad.close_discarding();
+}
+
 #[test]
 fn double_click_selects_a_word_for_vim_keys() {
     let inst = Install::with_vim("dblclickvim");
