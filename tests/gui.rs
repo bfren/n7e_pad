@@ -121,7 +121,9 @@ fn a_file_taken_just_before_a_dialog_opens_once_the_dialog_closes() {
     let frozen = Frozen::new(first.hwnd);
     first.command_async(IDM_ABOUT);
     let mut child = Pad::spawn(&i.exe, &quoted(&a), &key, None, &[]);
-    std::thread::sleep(std::time::Duration::from_millis(700));
+    // Not a fixed wait from the spawn: a start under load can take longer (#82).
+    wait_for("the hand-over to start", || handing_over(child.id()).then_some(()));
+    std::thread::sleep(std::time::Duration::from_millis(300));
     drop(frozen);
     let dlg = first.dialog("About n7e_pad");
     assert!(wait_for("the second n7e_pad to exit", || child.try_wait().unwrap()).success());
