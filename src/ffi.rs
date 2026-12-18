@@ -384,6 +384,7 @@ pub const WM_INITMENUPOPUP: u32 = 0x0117;
 pub const WM_CHAR: u32 = 0x0102;
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_SYSKEYDOWN: u32 = 0x0104;
+pub const VK_MENU: usize = 0x12;
 pub const WM_LBUTTONDOWN: u32 = 0x0201;
 pub const WM_IME_ENDCOMPOSITION: u32 = 0x010E;
 pub const WM_IME_COMPOSITION: u32 = 0x010F;

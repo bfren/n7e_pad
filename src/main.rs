@@ -498,7 +498,13 @@ unsafe extern "system" fn edit_subclass(h: HWND, m: u32, w: WPARAM, l: LPARAM) -
     // The control sends itself messages (WM_PASTE for Ctrl+V, say), so only
     // messages from outside the control go to plugins.
     if a.edit_depth == 0 && !a.plugins.is_empty() {
-        if let Some(r) = plugins::dispatch(m, w, l) { return r; }
+        if let Some(r) = plugins::dispatch(m, w, l) {
+            // DefWindowProc must still see a key a plugin took with Alt (Alt+Down),
+            // or it takes Alt's release for a tap of Alt and opens the menu bar
+            // (#66). It does nothing else with one, but closes the window on F4.
+            if m == WM_SYSKEYDOWN && w != VK_MENU && w != VK_F4 as usize { DefWindowProcW(h, m, w, l); }
+            return r;
+        }
     }
     let a = app();
     match m {
