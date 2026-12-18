@@ -165,8 +165,12 @@ pub struct App {
     undo_busy: bool,
     /// The selection (anchor, caret) to give back when the next change
     /// recorded is undone, if not the one the change replaced: a plugin's
-    /// edit (`h_replace`) selects its range first.
+    /// edit (`h_replace`) and Tab on lines select their range first.
     sel_before: Option<(usize, usize)>,
+    /// The last thing done was a recorded change (cleared by undo and redo, and
+    /// as a plugin callback starts and ends): a plugin's `set_selection` now
+    /// is the selection redo gives back.
+    sel_follows: bool,
     /// Every open document, in the order opened. The current one's state is
     /// in the fields above (`edit`, `path`, ...); `docs[cur]` is an empty slot.
     docs: Vec<Doc>,
@@ -652,6 +656,7 @@ unsafe fn recorded(h: HWND, m: u32, w: WPARAM, l: LPARAM, kind: undo::Kind) -> L
             let after = get_sel();
             let before = app().sel_before.take().unwrap_or((s, e));
             app().undo.record(edit, kind, before, after);
+            app().sel_follows = true;
             // The control keeps a copy of what it deleted for its own undo; drop it.
             edit_query(EM_EMPTYUNDOBUFFER, 0, 0);
         }
@@ -684,6 +689,7 @@ fn forget_undo() {
 fn undo_redo(redo: bool) -> bool {
     let a = app();
     if a.undo_busy { return false; }
+    a.sel_follows = false;
     let Some(i) = (if redo { a.undo.redo() } else { a.undo.undo() }) else { return false };
     let edits = &a.undo.step(i).edits;
     // Undo goes through the edits last to first. Each swaps the text it left
@@ -820,8 +826,13 @@ fn shift_lines(indent: bool) {
     let mut new = Vec::new();
     if new.try_reserve_exact(o.len + 1).is_err() { out_of_memory(); return; }
     with_text(|t| logic::shift_text(t, &o, indent, spaces, &mut new));
+    // Undo gives back the user's selection, redo the one Tab leaves.
+    app().sel_before = Some((anchor, caret));
+    app().sel_follows = false;
     unsafe { send(app().edit, EM_SETSEL, o.from, o.to as isize) };
     replace_sel(new);
+    app().sel_before = None;
+    if core::mem::take(&mut app().sel_follows) { app().undo.set_sel_after(o.sel); }
     set_sel(o.sel.0, o.sel.1);
 }
 
@@ -2306,7 +2317,7 @@ fn main() {
             text_lock: 0, text_ptr: null(), text_len: 0, doc_locks: Vec::new(), plugin_status: String::new(), status_title: false,
             caret: CARET_BAR, caret_bmp: 0, bars: (true, true), changed: false, wide_line: (0, 0), hbar_stuck: false, disk: None, watcher: None, active: false,
             minimized: false, recheck: false, loaded_in_plugin: false, forwarded: Vec::new(),
-            undo: undo::History::default(), undo_busy: false, sel_before: None,
+            undo: undo::History::default(), undo_busy: false, sel_before: None, sel_follows: false,
             docs: vec![Doc::empty()], cur: 0, last_doc: usize::MAX, plugin_menus: Vec::new(), calling: 0, dbl: (0, 0, 0, 0), drag: None,
         });
         let a = app();

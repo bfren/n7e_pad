@@ -155,8 +155,11 @@ unsafe fn load_one(path: &[u16]) -> Option<String> {
 /// Run a plugin callback: no re-entry while it runs, and no text left locked after.
 fn guarded<R>(f: impl FnOnce() -> R) -> R {
     app().in_plugin = true;
+    // Only a change made in this callback takes its set_selection.
+    app().sel_follows = false;
     let r = f();
     app().in_plugin = false;
+    app().sel_follows = false;
     unlock_text();
     if core::mem::take(&mut app().loaded_in_plugin) { document_loaded(); }
     r
@@ -337,7 +340,11 @@ extern "C" fn h_replace(_: *mut c_void, s: usize, e: usize, t: Utf16) {
     app().sel_before = None;
 }
 
-extern "C" fn h_set_selection(_: *mut c_void, anchor: usize, caret: usize) { set_sel(anchor, caret) }
+extern "C" fn h_set_selection(_: *mut c_void, anchor: usize, caret: usize) {
+    // Right after the plugin's own edit: redo gives this selection back.
+    if app().sel_follows { app().undo.set_sel_after((anchor, caret)); }
+    set_sel(anchor, caret)
+}
 
 extern "C" fn h_undo(_: *mut c_void) {
     unlock_text();

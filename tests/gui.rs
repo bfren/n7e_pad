@@ -920,6 +920,33 @@ fn shift_tab_outdents_the_line_or_the_selected_lines() {
     pad.close_discarding();
 }
 
+/// Undo of Tab or Shift+Tab on lines gives back the user's selection, not the
+/// whole lines it changed, backward too; redo the selection Tab left (#66).
+#[test]
+fn undo_and_redo_of_tab_on_lines_give_back_the_selections() {
+    let d = TempDir::new("tabundo");
+    let pad = Pad::open(&d.file("t.txt", b"one\r\n  two"));
+    pad.wait_visible();
+    pad.set_sel(1, 8);
+    pad.type_text("\t");
+    assert_eq!(pad.text(), "    one\r\n      two");
+    let tabbed = (pad.sel(), pad.caret());
+    pad.command(IDM_UNDO);
+    assert_eq!((pad.text().as_str(), pad.sel(), pad.caret()), ("one\r\n  two", (1, 8), 8));
+    assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1);
+    assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("    one\r\n      two", tabbed));
+    pad.command(IDM_UNDO);
+    pad.set_sel(8, 1);
+    pad.command(IDM_OUTDENT);
+    assert_eq!(pad.text(), "one\r\ntwo");
+    let outdented = (pad.sel(), pad.caret());
+    pad.command(IDM_UNDO);
+    assert_eq!((pad.text().as_str(), pad.sel(), pad.caret()), ("one\r\n  two", (1, 8), 1));
+    assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1);
+    assert_eq!((pad.text().as_str(), (pad.sel(), pad.caret())), ("one\r\ntwo", outdented));
+    pad.close_discarding();
+}
+
 /// With `tabs_to_spaces=false` in the config file, Tab types a tab, as in the original.
 #[test]
 fn tab_indents_the_selected_lines() {
@@ -2875,6 +2902,11 @@ fn alt_arrows_move_lines() {
     pad.command(16);
     assert_eq!(pad.text(), "one\r\ntwo\r\nthree");
     assert_eq!((pad.sel(), pad.caret()), ((2, 8), 2));
+    // Redo moves them again, selected as the move left them (#66: it used to
+    // leave the caret at the end of the replaced lines).
+    assert_eq!(send(pad.edit(), EM_REDO, 0, 0), 1);
+    assert_eq!(pad.text(), "three\r\none\r\ntwo");
+    assert_eq!((pad.sel(), pad.caret()), ((9, 15), 9));
     pad.close_discarding();
 
     // Without the plugin the keys do nothing.

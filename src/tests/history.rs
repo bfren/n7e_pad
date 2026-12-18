@@ -200,6 +200,18 @@ fn a_step_keeps_the_selection_before_its_first_change() {
     assert_eq!((h.step(i).sel_before, h.step(i).sel_after), ((4, 1), (6, 6)));
 }
 
+/// The selection a change leaves can be set after it is recorded (#66), but
+/// not once the step has been undone.
+#[test]
+fn the_selection_after_can_be_set_until_undone() {
+    let mut h = History::default();
+    h.record(Edit { pos: 0, removed: w("ab"), inserted: w("ba") }, Kind::Other, (0, 0), (2, 2));
+    h.set_sel_after((2, 0));
+    let i = h.undo().unwrap();
+    h.set_sel_after((9, 9));
+    assert_eq!(h.step(i).sel_after, (2, 0));
+}
+
 #[test]
 fn groups_make_one_step() {
     let mut p = Pad::new("one\r\ntwo");
