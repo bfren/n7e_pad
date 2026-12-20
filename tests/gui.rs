@@ -3095,7 +3095,9 @@ fn vim_visual_indent_keeps_the_selection() {
             post(pad.edit(), 0x0201, 1, point(&pad, 3));
             post(pad.edit(), 0x0200, 1, point(&pad, 7));
             post(pad.edit(), 0x0202, 0, point(&pad, 7));
-            sel_settles(&pad, (3, 7));
+            // The button-up, posted, starts Visual mode; a key, sent, could overtake it.
+            let status = child_of_class(pad.hwnd, "msctls_statusbar32").expect("status bar");
+            wait_for("Visual mode", || (send(status, 0x040C /* SB_GETTEXTLENGTHW */, 0, 0) & 0xFFFF == "-- VISUAL --".len()).then_some(()));
         } else {
             pad.type_text(how);
         }
